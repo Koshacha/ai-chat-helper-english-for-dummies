@@ -1,0 +1,21 @@
+<!--
+  Example local build configuration for AI Chat Helper.
+
+  Copy this file to Directory.Build.props in the repository root (it is git-ignored)
+  and adjust DalamudLibPath for your machine. Directory.Build.props overrides the
+  default path set in AiChatHelper/AiChatHelper.csproj.
+
+  Windows (default XIVLauncher installation) - matches the built-in fallback:
+    <DalamudLibPath>$(AppData)\XIVLauncher\addon\Hooks\dev\</DalamudLibPath>
+
+  macOS / Linux with Dalamud libraries placed in the repo's .dalamud/ folder:
+    <DalamudLibPath>$(MSBuildThisFileDirectory).dalamud/</DalamudLibPath>
+
+  Always keep a trailing slash. The folder must contain Dalamud.dll and
+  Dalamud.Bindings.ImGui.dll (the full Dalamud dev folder is recommended).
+-->
+<Project>
+  <PropertyGroup>
+    <DalamudLibPath>$(MSBuildThisFileDirectory).dalamud/</DalamudLibPath>
+  </PropertyGroup>
+</Project>

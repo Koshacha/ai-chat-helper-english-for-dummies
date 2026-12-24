@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <AssemblyName>AiChatHelper</AssemblyName>
+    <RootNamespace>AiChatHelper</RootNamespace>
+    <Version>0.1.0</Version>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+
+    <!--
+      Path to the Dalamud libraries (Dalamud.dll, Dalamud.Bindings.ImGui.dll, ...).
+      Can be overridden by a local, git-ignored Directory.Build.props or an environment variable.
+      The default below targets a standard Windows XIVLauncher installation.
+    -->
+    <DalamudLibPath Condition="'$(DalamudLibPath)' == ''">$(AppData)\XIVLauncher\addon\Hooks\dev\</DalamudLibPath>
+
+    <!-- Plugin manifest metadata -->
+    <Author>Koshacha</Author>
+    <Name>AI Chat Helper</Name>
+    <Punchline>Translate and ask about FFXIV chat with your own LLM.</Punchline>
+    <Description>AI Chat Helper brings your own LLM (OpenAI, DeepSeek, Gemini, and other compatible endpoints) into FFXIV.
+
+Open the window with /tr, type a message and get two natural English versions to copy into chat, or switch to Ask mode to question the last 20 messages of your chat context. Recent chat and your character facts are sent along with each request to keep suggestions in character.
+
+The plugin is a copy-only overlay: nothing is ever sent to chat on your behalf. Your API key stays on your machine, and the endpoint, model, prompts and tracked channels are configurable.</Description>
+    <RepoUrl>https://github.com/Koshacha/ai-chat-helper-english-for-dummies</RepoUrl>
+    <Tags>chat;translation;llm;openai;deepseek;gemini;assistant</Tags>
+    <CategoryTags>utility</CategoryTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="Dalamud">
+      <HintPath>$(DalamudLibPath)Dalamud.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Dalamud.Bindings.ImGui">
+      <HintPath>$(DalamudLibPath)Dalamud.Bindings.ImGui.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="DalamudPackager" Version="15.0.0" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>
