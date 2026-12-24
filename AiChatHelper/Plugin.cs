@@ -1,8 +1,11 @@
+using System.IO;
 using AiChatHelper.Chat;
 using AiChatHelper.Llm;
 using AiChatHelper.Windows;
 using Dalamud.Game.Chat;
 using Dalamud.Game.Command;
+using Dalamud.Interface;
+using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
 using Dalamud.Plugin;
@@ -29,9 +32,12 @@ public sealed class Plugin : IDalamudPlugin
 
     public readonly WindowSystem WindowSystem = new("AiChatHelper");
 
+    internal IFontHandle UiFont => uiFont;
+
     private readonly ConfigWindow configWindow;
     private readonly MainWindow mainWindow;
     private readonly LlmClient llmClient;
+    private readonly IFontHandle uiFont;
     private readonly CancellationTokenSource lifetimeCts = new();
 
     public Plugin()
@@ -39,6 +45,7 @@ public sealed class Plugin : IDalamudPlugin
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         Configuration.Normalize();
 
+        uiFont = CreateUiFontHandle();
         llmClient = new LlmClient();
         configWindow = new ConfigWindow(this);
         mainWindow = new MainWindow(this);
@@ -128,7 +135,45 @@ public sealed class Plugin : IDalamudPlugin
 
         configWindow.Dispose();
         mainWindow.Dispose();
+        uiFont.Dispose();
         llmClient.Dispose();
         lifetimeCts.Dispose();
+    }
+
+    private static IFontHandle CreateUiFontHandle()
+    {
+        var assemblyDirectory = PluginInterface.AssemblyLocation.Directory?.FullName ?? string.Empty;
+        var fontPath = Path.Combine(assemblyDirectory, "Assets", "NotoSans-Regular.ttf");
+        var atlas = PluginInterface.UiBuilder.FontAtlas;
+
+        if (!File.Exists(fontPath))
+        {
+            Log.Warning(
+                "AI Chat Helper UI font was not found at {FontPath}; falling back to the default font.",
+                fontPath);
+            return atlas.NewDelegateFontHandle(
+                step => step.OnPreBuild(tk => tk.AddDalamudDefaultFont(UiBuilder.DefaultFontSizePx)));
+        }
+
+        return atlas.NewDelegateFontHandle(step => step.OnPreBuild(tk =>
+        {
+            var fontConfig = new SafeFontConfig
+            {
+                SizePx = UiBuilder.DefaultFontSizePx,
+                // Basic Latin, Latin-1, Greek, Cyrillic and common punctuation, dashes and quotes.
+                GlyphRanges =
+                [
+                    0x0020, 0x007E,
+                    0x00A0, 0x00FF,
+                    0x0370, 0x03FF,
+                    0x0400, 0x04FF,
+                    0x2010, 0x2027,
+                    0x2030, 0x205E,
+                    0,
+                ],
+            };
+
+            tk.Font = tk.AddFontFromFile(fontPath, fontConfig);
+        }));
     }
 }

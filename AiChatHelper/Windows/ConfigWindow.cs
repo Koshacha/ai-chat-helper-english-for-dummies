@@ -55,6 +55,8 @@ public sealed class ConfigWindow : Window, IDisposable
             return;
         }
 
+        // The bundled font covers Cyrillic, so custom prompts and facts may contain Russian text.
+        using var fontScope = plugin.UiFont.Push();
         var config = plugin.Configuration;
 
         ImGui.TextDisabled("Settings are saved automatically. The API key is stored locally in plain text.");

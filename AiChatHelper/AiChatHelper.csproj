@@ -50,4 +50,16 @@ The plugin is a copy-only overlay: nothing is ever sent to chat on your behalf. 
     <PackageReference Include="DalamudPackager" Version="15.0.0" PrivateAssets="all" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Bundled UI font with Cyrillic glyphs, so Russian input is readable in the plugin windows. -->
+    <Content Include="Assets\NotoSans-Regular.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Visible>false</Visible>
+    </Content>
+    <Content Include="Assets\NotoSans-LICENSE.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Visible>false</Visible>
+    </Content>
+  </ItemGroup>
+
 </Project>

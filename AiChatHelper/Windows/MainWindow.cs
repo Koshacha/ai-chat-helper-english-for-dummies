@@ -92,6 +92,8 @@ public sealed class MainWindow : Window, IDisposable
             return;
         }
 
+        // The bundled font covers Cyrillic, so Russian input remains readable in the window.
+        using var fontScope = plugin.UiFont.Push();
         DrainCompletions();
         DrawTopBar();
         ImGui.Separator();
