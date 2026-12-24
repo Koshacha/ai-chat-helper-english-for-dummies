@@ -1,0 +1,257 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_VERSION: '10.0.x'
+  DALAMUD_DISTRIB_COMMIT: def51a4c46309bc091803ca4b83df5154387699c
+
+jobs:
+  build:
+    name: Build, package and release
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Download and extract Dalamud distribution
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $archive = Join-Path $env:RUNNER_TEMP 'dalamud-distrib.zip'
+          $extract = Join-Path $env:RUNNER_TEMP 'dalamud-distrib'
+          $url = "https://raw.githubusercontent.com/goatcorp/dalamud-distrib/$env:DALAMUD_DISTRIB_COMMIT/latest.zip"
+
+          Write-Host "Downloading $url"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+
+          if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
+          Expand-Archive -Path $archive -DestinationPath $extract -Force
+
+          foreach ($file in @('Dalamud.dll', 'Dalamud.Bindings.ImGui.dll')) {
+            if (-not (Test-Path (Join-Path $extract $file))) {
+              throw "Dalamud distribution is missing $file"
+            }
+          }
+
+          # MSBuild reads environment variables as properties, so exporting
+          # DalamudLibPath here overrides the default path in the csproj.
+          $libPath = (Resolve-Path $extract).Path.TrimEnd('\', '/') + '/'
+          "DalamudLibPath=$libPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "DalamudLibPath=$libPath"
+
+      - name: Resolve package version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $tag = $env:GITHUB_REF_NAME
+            if ($tag -notmatch '^v(?<version>\d+\.\d+\.\d+)$') {
+              throw "Invalid release tag '$tag'. Expected vMAJOR.MINOR.PATCH (for example v0.1.0)."
+            }
+            $version = $Matches['version']
+          }
+          else {
+            $version = "0.1.$env:GITHUB_RUN_NUMBER"
+          }
+
+          "PACKAGE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "PACKAGE_VERSION=$version"
+
+      - name: Restore
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet restore AiChatHelper.sln --nologo
+          if ($LASTEXITCODE -ne 0) { throw "dotnet restore failed with exit code $LASTEXITCODE" }
+
+      - name: Build Release
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:PACKAGE_VERSION
+          if (-not $version) { throw "PACKAGE_VERSION is not set" }
+          dotnet build AiChatHelper.sln -c Release --no-restore --nologo "-p:Version=$version"
+          if ($LASTEXITCODE -ne 0) { throw "dotnet build failed with exit code $LASTEXITCODE" }
+
+      - name: Verify manifest version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $version = $env:PACKAGE_VERSION
+          $manifestPath = 'AiChatHelper/bin/x64/Release/AiChatHelper.json'
+          if (-not (Test-Path $manifestPath)) {
+            throw "Manifest not found at $manifestPath"
+          }
+
+          $manifest = Get-Content -Raw -Path $manifestPath | ConvertFrom-Json
+          $expectedAssemblyVersion = "${version}.0"
+
+          if ($manifest.InternalName -ne 'AiChatHelper') {
+            throw "Unexpected InternalName '$($manifest.InternalName)' in manifest (expected 'AiChatHelper')."
+          }
+          if ($manifest.AssemblyVersion -ne $expectedAssemblyVersion) {
+            throw "Manifest AssemblyVersion '$($manifest.AssemblyVersion)' does not match expected '$expectedAssemblyVersion' for package version '$version'."
+          }
+
+          Write-Host "Verified manifest AssemblyVersion $($manifest.AssemblyVersion) for package version $version"
+
+      - name: Stage package and manifest
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $releaseDir = 'AiChatHelper/bin/x64/Release'
+          $zipSource = Join-Path $releaseDir 'AiChatHelper/latest.zip'
+          $manifestSource = Join-Path $releaseDir 'AiChatHelper.json'
+
+          if (-not (Test-Path $zipSource)) { throw "Package not found at $zipSource" }
+          if (-not (Test-Path $manifestSource)) { throw "Manifest not found at $manifestSource" }
+
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item -Force -Path $zipSource -Destination 'dist/AiChatHelper.zip'
+          Copy-Item -Force -Path $manifestSource -Destination 'dist/AiChatHelper.json'
+
+          $checkDir = Join-Path $env:RUNNER_TEMP 'package-check'
+          if (Test-Path $checkDir) { Remove-Item -Recurse -Force $checkDir }
+          Expand-Archive -Path 'dist/AiChatHelper.zip' -DestinationPath $checkDir -Force
+
+          $required = @(
+            'AiChatHelper.dll',
+            'AiChatHelper.json',
+            'Assets/NotoSans-Regular.ttf',
+            'Assets/NotoSans-LICENSE.txt'
+          )
+          foreach ($file in $required) {
+            if (-not (Test-Path (Join-Path $checkDir $file))) {
+              throw "Package dist/AiChatHelper.zip is missing required file: $file"
+            }
+          }
+
+          Write-Host "Staged package contents:"
+          Get-ChildItem -Recurse -File $checkDir | ForEach-Object {
+            Write-Host "  $($_.FullName.Substring($checkDir.Length + 1))"
+          }
+
+      - name: Generate pluginmaster.json
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $downloadUrl = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/AiChatHelper.zip"
+          }
+          else {
+            $downloadUrl = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/nightly/AiChatHelper.zip"
+          }
+
+          python .github/scripts/pluginmaster.py --manifest dist/AiChatHelper.json --download-url $downloadUrl --output dist/pluginmaster.json
+          if ($LASTEXITCODE -ne 0) { throw "pluginmaster.py failed with exit code $LASTEXITCODE" }
+
+          Write-Host "Download URL: $downloadUrl"
+          Get-Content -Raw -Path 'dist/pluginmaster.json'
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AiChatHelper-${{ env.PACKAGE_VERSION }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish nightly prerelease
+        if: github.ref == 'refs/heads/main' && github.ref_type == 'branch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          short_sha="${GITHUB_SHA:0:7}"
+          notes=$(cat <<EOF
+          Automated nightly build from \`main\`.
+
+          Version: \`${PACKAGE_VERSION}\`
+          Commit: \`${short_sha}\`
+
+          Plugin repository URL (nightly):
+          https://github.com/${GITHUB_REPOSITORY}/releases/download/nightly/pluginmaster.json
+          EOF
+          )
+
+          if gh release view nightly >/dev/null 2>&1; then
+            gh release upload nightly dist/AiChatHelper.zip dist/pluginmaster.json --clobber
+            gh release edit nightly \
+              --title "Nightly build" \
+              --notes "$notes" \
+              --prerelease \
+              --latest=false
+          else
+            gh release create nightly dist/AiChatHelper.zip dist/pluginmaster.json \
+              --target "$GITHUB_SHA" \
+              --title "Nightly build" \
+              --notes "$notes" \
+              --prerelease
+          fi
+
+      - name: Publish stable release
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          short_sha="${GITHUB_SHA:0:7}"
+          notes=$(cat <<EOF
+          Automated release for \`${GITHUB_REF_NAME}\`.
+
+          Version: \`${PACKAGE_VERSION}\`
+          Commit: \`${short_sha}\`
+
+          Plugin repository URL (stable):
+          https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/pluginmaster.json
+          EOF
+          )
+
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/AiChatHelper.zip dist/pluginmaster.json --clobber
+            gh release edit "$GITHUB_REF_NAME" \
+              --title "AI Chat Helper $GITHUB_REF_NAME" \
+              --notes "$notes" \
+              --latest \
+              --prerelease=false
+          else
+            gh release create "$GITHUB_REF_NAME" dist/AiChatHelper.zip dist/pluginmaster.json \
+              --verify-tag \
+              --title "AI Chat Helper $GITHUB_REF_NAME" \
+              --notes "$notes" \
+              --latest
+          fi
