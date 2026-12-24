@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 from typing import Any, Mapping, Optional, Sequence
 
@@ -70,9 +71,12 @@ def build_entry(
     entry["DownloadLinkInstall"] = download_url
     entry["DownloadLinkTesting"] = download_url
     entry["DownloadLinkUpdate"] = download_url
+    entry.setdefault("TestingAssemblyVersion", entry["AssemblyVersion"])
+    entry.setdefault("TestingDalamudApiLevel", entry["DalamudApiLevel"])
     entry["IsHide"] = False
     entry["IsTestingExclusive"] = False
     entry["DownloadCount"] = 0
+    entry["LastUpdate"] = int(time.time())
     if changelog is not None:
         entry["Changelog"] = changelog
     return entry

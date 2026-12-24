@@ -1,0 +1,39 @@
+[
+  {
+    "Author": "Koshacha",
+    "Name": "AI Chat Helper",
+    "InternalName": "AiChatHelper",
+    "AssemblyVersion": "0.1.0.0",
+    "Description": "AI Chat Helper brings your own LLM (OpenAI, DeepSeek, Gemini, and other compatible endpoints) into FFXIV.\r\n\r\nOpen the window with /tr, type a message and get two natural English versions to copy into chat, or switch to Ask mode to question the last 20 messages of your chat context. Recent chat and your character facts are sent along with each request to keep suggestions in character.\r\n\r\nThe plugin is a copy-only overlay: nothing is ever sent to chat on your behalf. Your API key stays on your machine, and the endpoint, model, prompts and tracked channels are configurable.",
+    "ApplicableVersion": "any",
+    "RepoUrl": "https://github.com/Koshacha/ai-chat-helper-english-for-dummies",
+    "Tags": [
+      "chat",
+      "translation",
+      "llm",
+      "openai",
+      "deepseek",
+      "gemini",
+      "assistant"
+    ],
+    "CategoryTags": [
+      "utility"
+    ],
+    "DalamudApiLevel": 15,
+    "LoadRequiredState": 0,
+    "LoadSync": false,
+    "CanUnloadAsync": false,
+    "LoadPriority": 0,
+    "Punchline": "Translate and ask about FFXIV chat with your own LLM.",
+    "AcceptsFeedback": true,
+    "DownloadLinkInstall": "https://github.com/Koshacha/ai-chat-helper-english-for-dummies/releases/download/v0.1.0/AiChatHelper.zip",
+    "DownloadLinkTesting": "https://github.com/Koshacha/ai-chat-helper-english-for-dummies/releases/download/v0.1.0/AiChatHelper.zip",
+    "DownloadLinkUpdate": "https://github.com/Koshacha/ai-chat-helper-english-for-dummies/releases/download/v0.1.0/AiChatHelper.zip",
+    "TestingAssemblyVersion": "0.1.0.0",
+    "TestingDalamudApiLevel": 15,
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "DownloadCount": 0,
+    "LastUpdate": 1798155767
+  }
+]

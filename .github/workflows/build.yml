@@ -255,3 +255,37 @@ jobs:
               --notes "$notes" \
               --latest
           fi
+
+      - name: Update repo.json on main
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B main origin/main
+
+          download_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/AiChatHelper.zip"
+          python .github/scripts/pluginmaster.py \
+            --manifest dist/AiChatHelper.json \
+            --download-url "$download_url" \
+            --output repo.json
+
+          git add repo.json
+          if git diff --cached --quiet -- repo.json; then
+            echo "repo.json is already up to date"
+            exit 0
+          fi
+
+          git commit -m "chore: update repo.json for ${GITHUB_REF_NAME}"
+          for attempt in 1 2 3; do
+            if git push origin main; then
+              exit 0
+            fi
+            git pull --rebase origin main
+          done
+
+          echo "Failed to push updated repo.json to main" >&2
+          exit 1

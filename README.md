@@ -1,5 +1,7 @@
 # AI Chat Helper
 
+[![Build and release](https://github.com/Koshacha/ai-chat-helper-english-for-dummies/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/Koshacha/ai-chat-helper-english-for-dummies/actions/workflows/build.yml)
+
 A minimal Dalamud plugin for Final Fantasy XIV that brings your own OpenAI-compatible LLM into the game chat workflow.
 
 Type a message and get two English versions to copy into chat, or switch to Ask mode and ask a question about the last 20 messages of your chat context. AI Chat Helper is a copy-only overlay: it never sends anything to the game chat on your behalf.
@@ -28,22 +30,22 @@ Both windows are also reachable from the Dalamud plugin installer buttons.
 
 ### Custom Plugin Repository
 
-Once the repository is public and the workflow has published its first release, add the plugin repository in game:
-
 1. Run `/xlsettings` and open the **Experimental** tab.
-2. Add one of the URLs below under **Custom Plugin Repositories** and save.
+2. Copy the repository URL below, add it under **Custom Plugin Repositories**, and save:
+
+```text
+https://raw.githubusercontent.com/Koshacha/ai-chat-helper-english-for-dummies/main/repo.json
+```
+
 3. Run `/xlplugins`, search for **AI Chat Helper**, and install it.
 
-| Channel | Repository URL |
-| --- | --- |
-| Stable (latest `v*` tag) | `https://github.com/Koshacha/ai-chat-helper-english-for-dummies/releases/latest/download/pluginmaster.json` |
-| Nightly (latest push to `main`) | `https://github.com/Koshacha/ai-chat-helper-english-for-dummies/releases/download/nightly/pluginmaster.json` |
+The manifest is maintained in this repository as [`repo.json`](repo.json) and always points to the latest stable release.
 
-The stable URL starts working after the first tag release; the nightly URL starts working after the first workflow run on `main`.
+A nightly build from `main` is also available through the custom repository URL `https://github.com/Koshacha/ai-chat-helper-english-for-dummies/releases/download/nightly/pluginmaster.json`.
 
 ### Development build
 
-Add `AiChatHelper/bin/x64/Debug/AiChatHelper.dll` to the dev plugin locations in `/xlsettings` (or install the packaged `latest.zip` from a Release build).
+See [TECHNICAL.md](TECHNICAL.md#building-from-source).
 
 ## Usage
 
@@ -66,12 +68,7 @@ Add `AiChatHelper/bin/x64/Debug/AiChatHelper.dll` to the dev plugin locations in
 | OpenRouter | `https://openrouter.ai/api/v1` | `openai/gpt-4o-mini` |
 | Custom | whatever you enter | whatever you enter |
 
-The OpenAI preset keeps `https://openai.com` as its visible default endpoint. When a request is sent, that address is normalized to `https://api.openai.com/v1/chat/completions`. In general:
-
-- a bare host or base URL gets `/v1/chat/completions` (or `/chat/completions` when a path is already present);
-- a URL that already ends in `/chat/completions` is used as-is.
-
-The resolved address is always shown under the endpoint field in settings. Default values are endpoint `https://openai.com`, model `gpt-4o-mini`, temperature `0.4` (slider range `0.00`–`2.00`), and an empty API key.
+Default values are endpoint `https://openai.com`, model `gpt-4o-mini`, temperature `0.4` (slider range `0.00`–`2.00`), and an empty API key. The resolved request address is always shown under the endpoint field in settings; see [TECHNICAL.md](TECHNICAL.md#endpoint-resolution) for how URLs are normalized.
 
 ### Character Facts
 
@@ -96,81 +93,20 @@ Tracked channels can be toggled individually in **Chat Channels**. Enabled by de
 - Shout, Yell, Cross-world Party
 - Linkshell 1–8 and Cross-world Linkshell 1–8
 
-PvP Team and Novice Network are available but disabled by default. Dalamud exposes linkshells as separate enum values (`Ls1`–`Ls8` and `CrossLinkShell1`–`CrossLinkShell8`), so all of them are covered.
+PvP Team and Novice Network are available but disabled by default. Linkshells are exposed by Dalamud as separate enum values (`Ls1`–`Ls8` and `CrossLinkShell1`–`CrossLinkShell8`), so all of them are covered.
 
 Only messages that arrive while their channel is checked are written to the buffer. Disabling a channel does not remove messages already captured; use **Clear Context** to empty the buffer. All settings are saved automatically.
 
 ## Privacy and safety
 
-- Uses only standard Dalamud services: `IDalamudPluginInterface`, `IChatGui`, `ICommandManager`, and `IPluginLog` through `[PluginService]`.
-- No `FFXIVClientStructs`, no `unsafe` code, no memory reads/writes, and no direct chat sending. The only output action is `ImGui.SetClipboardText`.
-- Chat is read from `IChatGui.ChatMessage` for checked channels only and stored in memory (20 lines, cleared when the plugin reloads).
+- The plugin never sends anything to game chat on your behalf; the only output action is copying text to your clipboard.
+- Chat is read only for the channels you enable and is stored in memory (20 lines, cleared when the plugin reloads).
 - When you send a request, the plugin sends the active prompt, Character Facts, the recent chat buffer (unless **Ignore chat context** is checked), and your message to the endpoint you configured. No other server is involved.
-- The API key is sent only in the `Authorization` header to that endpoint. It is stored locally in the Dalamud plugin configuration as plain text, is not logged, and is redacted from error messages.
-- Session history is never persisted.
+- The API key is sent only to that endpoint and is stored locally in the Dalamud plugin configuration as plain text; it is not logged and is redacted from error messages.
+- Session history is never written to disk.
 
-## Building from source
+Technical details are in [TECHNICAL.md](TECHNICAL.md#privacy-and-safety-implementation).
 
-Requirements:
+## Technical documentation
 
-- .NET 10 SDK
-- Dalamud development libraries matching the current API level (see the CI workflow for the exact distribution used)
-
-The project references `Dalamud.dll` and `Dalamud.Bindings.ImGui.dll` from `$(DalamudLibPath)` and enables Windows targeting, so it compiles on macOS and Linux as well:
-
-```bash
-cp Directory.Build.props.example Directory.Build.props
-# Edit Directory.Build.props if Dalamud is not in .dalamud/ on your machine.
-
-dotnet build AiChatHelper.sln -c Debug
-dotnet build AiChatHelper.sln -c Release
-```
-
-`Directory.Build.props` is git-ignored. `DalamudLibPath` can also be supplied through an environment variable, and the built-in Windows fallback points to the default XIVLauncher development folder.
-
-Release builds run `DalamudPackager`, which writes the manifest and package to:
-
-```text
-AiChatHelper/bin/x64/Release/AiChatHelper/latest.zip
-```
-
-The bundled Noto Sans font is copied to `Assets/` inside the package and loaded at runtime for both plugin windows. It covers Latin, Greek, Cyrillic and common punctuation, so Cyrillic input stays readable even though the game's default AXIS font does not reliably include Cyrillic glyphs. If the font file is missing, the plugin falls back to the default Dalamud font.
-
-## CI and releases
-
-`.github/workflows/build.yml` runs on every push to `main`, on tags matching `v*`, and on manual dispatch:
-
-- **Push to `main`:** builds and publishes a rolling `nightly` prerelease with version `0.1.<run_number>`; plugin updates see each new nightly build.
-- **Tag `v*`:** builds and publishes a stable GitHub Release (for example `git tag v0.1.0 && git push origin v0.1.0`).
-- Each run uploads `AiChatHelper.zip` (the packaged plugin) and a generated `pluginmaster.json` for Custom Plugin Repositories.
-- The workflow uses .NET 10 on `windows-latest` and downloads a pinned Dalamud distribution archive, so local and CI builds use the same API surface.
-- Publishing requires the repository to be public and the workflow token to have `contents: write` permission (configured in the workflow).
-
-## Project structure
-
-```text
-AiChatHelper/
-  AiChatHelper.csproj
-  Plugin.cs                     # Services, commands, chat hook, composition root
-  Configuration.cs              # Saved settings and defaults
-  Assets/                       # Bundled Noto Sans font and its license
-  Chat/
-    ChatChannels.cs             # Supported channels, labels and defaults
-    ChatContextBuffer.cs        # 20-message ring buffer
-  Llm/
-    ApiEndpointPresets.cs       # OpenAI, DeepSeek, Gemini, OpenRouter, Custom
-    EndpointResolver.cs         # Base URL -> /chat/completions resolution
-    DefaultPrompts.cs           # Built-in Translate and Ask prompts
-    PromptBuilder.cs            # Character Facts + Recent Chat Context blocks
-    ResponseParser.cs           # Strict JSON parsing with fallback
-    LlmClient.cs                # Stateless async HttpClient client
-  Windows/
-    MainWindow.cs               # History, context controls, input, copy feedback
-    ConfigWindow.cs             # API, facts, prompts, channels
-.github/workflows/build.yml     # CI build, packaging and releases
-.github/scripts/pluginmaster.py # Custom repository manifest generator
-```
-
-## Third-party notices
-
-The bundled `AiChatHelper/Assets/NotoSans-Regular.ttf` font is licensed under the SIL Open Font License 1.1. The license text is included in `AiChatHelper/Assets/NotoSans-LICENSE.txt` and in the packaged plugin.
+Architecture, project structure, endpoint resolution, build instructions, CI and releases, and third-party notices have moved to [TECHNICAL.md](TECHNICAL.md).
