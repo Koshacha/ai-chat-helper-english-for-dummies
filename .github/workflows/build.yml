@@ -3,7 +3,11 @@ name: Build and release
 on:
   push:
     branches: [main]
-    tags: ['v*']
+    paths-ignore:
+      - repo.json
+      - README.md
+  schedule:
+    - cron: '0 */6 * * *'
   workflow_dispatch:
 
 permissions:
@@ -17,11 +21,88 @@ env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   DOTNET_VERSION: '10.0.x'
-  DALAMUD_DISTRIB_COMMIT: def51a4c46309bc091803ca4b83df5154387699c
+  BASE_VERSION: '1.0.0'
+  DALAMUD_DISTRIB_URL: https://raw.githubusercontent.com/goatcorp/dalamud-distrib/main/latest.zip
 
 jobs:
+  check-changes:
+    name: Check whether a build is needed
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.decide.outputs.should_build }}
+      api_level: ${{ steps.decide.outputs.api_level }}
+
+    steps:
+      - name: Checkout
+        if: github.event_name == 'schedule'
+        uses: actions/checkout@v7
+
+      - name: Check for Dalamud API updates
+        id: decide
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+
+          $shouldBuild = 'true'
+          $apiLevel = ''
+
+          if ($env:GITHUB_EVENT_NAME -eq 'schedule') {
+            $archive = Join-Path $env:RUNNER_TEMP 'dalamud-latest.zip'
+            $extract = Join-Path $env:RUNNER_TEMP 'dalamud-check'
+
+            Write-Host "Downloading $env:DALAMUD_DISTRIB_URL"
+            Invoke-WebRequest -Uri $env:DALAMUD_DISTRIB_URL -OutFile $archive
+
+            if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
+            Expand-Archive -Path $archive -DestinationPath $extract -Force
+
+            $dalamudDll = Join-Path $extract 'Dalamud.dll'
+            if (-not (Test-Path $dalamudDll)) {
+              throw "Dalamud distribution is missing Dalamud.dll"
+            }
+
+            $dalamudVersion = [System.Reflection.AssemblyName]::GetAssemblyName($dalamudDll).Version
+            if (-not $dalamudVersion -or $dalamudVersion.Major -le 0) {
+              throw "Cannot determine Dalamud API level from Dalamud.dll (version: $dalamudVersion)"
+            }
+
+            $latestApiLevel = [int]$dalamudVersion.Major
+            $currentApiLevel = 0
+
+            if (Test-Path 'repo.json') {
+              $entries = Get-Content -Raw -Path 'repo.json' | ConvertFrom-Json
+              $entry = @($entries) | Where-Object { $_.InternalName -eq 'AiChatHelper' } | Select-Object -First 1
+              if (-not $entry) { $entry = @($entries)[0] }
+              if ($null -ne $entry -and $null -ne $entry.DalamudApiLevel) {
+                $currentApiLevel = [int]$entry.DalamudApiLevel
+              }
+            }
+
+            $apiLevel = "$latestApiLevel"
+            if ($latestApiLevel -gt $currentApiLevel) {
+              $shouldBuild = 'true'
+            }
+            else {
+              $shouldBuild = 'false'
+            }
+
+            Write-Host "Published repo.json DalamudApiLevel: $currentApiLevel"
+            Write-Host "Latest Dalamud API level: $latestApiLevel (Dalamud.dll $dalamudVersion)"
+            Write-Host "should_build=$shouldBuild"
+          }
+          else {
+            Write-Host "Triggered by '$env:GITHUB_EVENT_NAME'; building unconditionally."
+            Write-Host "should_build=$shouldBuild"
+          }
+
+          "should_build=$shouldBuild" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "api_level=$apiLevel" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
   build:
     name: Build, package and release
+    needs: check-changes
+    if: needs.check-changes.outputs.should_build == 'true'
     runs-on: windows-latest
 
     steps:
@@ -38,17 +119,30 @@ jobs:
         with:
           python-version: '3.x'
 
-      - name: Download and extract Dalamud distribution
+      - name: Resolve package version
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
 
+          $version = "$env:BASE_VERSION.$env:GITHUB_RUN_NUMBER"
+          if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$') {
+            throw "Invalid package version '$version'. Expected MAJOR.MINOR.PATCH.RUN_NUMBER."
+          }
+
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "VERSION=$version"
+
+      - name: Download and extract Dalamud distribution
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+
           $archive = Join-Path $env:RUNNER_TEMP 'dalamud-distrib.zip'
           $extract = Join-Path $env:RUNNER_TEMP 'dalamud-distrib'
-          $url = "https://raw.githubusercontent.com/goatcorp/dalamud-distrib/$env:DALAMUD_DISTRIB_COMMIT/latest.zip"
 
-          Write-Host "Downloading $url"
-          Invoke-WebRequest -Uri $url -OutFile $archive
+          Write-Host "Downloading $env:DALAMUD_DISTRIB_URL"
+          Invoke-WebRequest -Uri $env:DALAMUD_DISTRIB_URL -OutFile $archive
 
           if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
           Expand-Archive -Path $archive -DestinationPath $extract -Force
@@ -59,30 +153,21 @@ jobs:
             }
           }
 
+          # The Dalamud API level is the major component of Dalamud.dll's assembly version.
+          $dalamudDll = Join-Path $extract 'Dalamud.dll'
+          $dalamudVersion = [System.Reflection.AssemblyName]::GetAssemblyName($dalamudDll).Version
+          if (-not $dalamudVersion -or $dalamudVersion.Major -le 0) {
+            throw "Cannot determine Dalamud API level from Dalamud.dll (version: $dalamudVersion)"
+          }
+          $apiLevel = [int]$dalamudVersion.Major
+
           # MSBuild reads environment variables as properties, so exporting
           # DalamudLibPath here overrides the default path in the csproj.
           $libPath = (Resolve-Path $extract).Path.TrimEnd('\', '/') + '/'
           "DalamudLibPath=$libPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "DALAMUD_API_LEVEL=$apiLevel" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           Write-Host "DalamudLibPath=$libPath"
-
-      - name: Resolve package version
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-
-          if ($env:GITHUB_REF_TYPE -eq 'tag') {
-            $tag = $env:GITHUB_REF_NAME
-            if ($tag -notmatch '^v(?<version>\d+\.\d+\.\d+)$') {
-              throw "Invalid release tag '$tag'. Expected vMAJOR.MINOR.PATCH (for example v0.1.0)."
-            }
-            $version = $Matches['version']
-          }
-          else {
-            $version = "0.1.$env:GITHUB_RUN_NUMBER"
-          }
-
-          "PACKAGE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          Write-Host "PACKAGE_VERSION=$version"
+          Write-Host "DALAMUD_API_LEVEL=$apiLevel (Dalamud.dll $dalamudVersion)"
 
       - name: Restore
         shell: pwsh
@@ -95,33 +180,46 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $version = $env:PACKAGE_VERSION
-          if (-not $version) { throw "PACKAGE_VERSION is not set" }
-          dotnet build AiChatHelper.sln -c Release --no-restore --nologo "-p:Version=$version"
+          $version = $env:VERSION
+          if (-not $version) { throw "VERSION is not set" }
+          dotnet build AiChatHelper.sln -c Release --no-restore --nologo "/p:Version=$version" "/p:AssemblyVersion=$version" "/p:FileVersion=$version"
           if ($LASTEXITCODE -ne 0) { throw "dotnet build failed with exit code $LASTEXITCODE" }
 
-      - name: Verify manifest version
+      - name: Verify manifest and assembly versions
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
 
-          $version = $env:PACKAGE_VERSION
+          $version = $env:VERSION
+          $apiLevel = [int]$env:DALAMUD_API_LEVEL
           $manifestPath = 'AiChatHelper/bin/x64/Release/AiChatHelper.json'
           if (-not (Test-Path $manifestPath)) {
             throw "Manifest not found at $manifestPath"
           }
 
           $manifest = Get-Content -Raw -Path $manifestPath | ConvertFrom-Json
-          $expectedAssemblyVersion = "${version}.0"
 
           if ($manifest.InternalName -ne 'AiChatHelper') {
             throw "Unexpected InternalName '$($manifest.InternalName)' in manifest (expected 'AiChatHelper')."
           }
-          if ($manifest.AssemblyVersion -ne $expectedAssemblyVersion) {
-            throw "Manifest AssemblyVersion '$($manifest.AssemblyVersion)' does not match expected '$expectedAssemblyVersion' for package version '$version'."
+          if ($manifest.AssemblyVersion -ne $version) {
+            throw "Manifest AssemblyVersion '$($manifest.AssemblyVersion)' does not match expected '$version'."
+          }
+          if ([int]$manifest.DalamudApiLevel -ne $apiLevel) {
+            throw "Manifest DalamudApiLevel '$($manifest.DalamudApiLevel)' does not match extracted API level '$apiLevel'."
           }
 
-          Write-Host "Verified manifest AssemblyVersion $($manifest.AssemblyVersion) for package version $version"
+          $dllPath = 'AiChatHelper/bin/x64/Release/AiChatHelper.dll'
+          if (-not (Test-Path $dllPath)) {
+            throw "Plugin assembly not found at $dllPath"
+          }
+          $fileVersionInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path $dllPath).Path)
+          $fileVersion = "{0}.{1}.{2}.{3}" -f $fileVersionInfo.FileMajorPart, $fileVersionInfo.FileMinorPart, $fileVersionInfo.FileBuildPart, $fileVersionInfo.FilePrivatePart
+          if ($fileVersion -ne $version) {
+            throw "Assembly FileVersion '$fileVersion' does not match expected '$version'."
+          }
+
+          Write-Host "Verified manifest AssemblyVersion $($manifest.AssemblyVersion), DalamudApiLevel $($manifest.DalamudApiLevel) and FileVersion $fileVersion"
 
       - name: Stage package and manifest
         shell: pwsh
@@ -135,13 +233,14 @@ jobs:
           if (-not (Test-Path $zipSource)) { throw "Package not found at $zipSource" }
           if (-not (Test-Path $manifestSource)) { throw "Manifest not found at $manifestSource" }
 
+          if (Test-Path 'dist') { Remove-Item -Recurse -Force 'dist' }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item -Force -Path $zipSource -Destination 'dist/AiChatHelper.zip'
+          Copy-Item -Force -Path $zipSource -Destination 'dist/latest.zip'
           Copy-Item -Force -Path $manifestSource -Destination 'dist/AiChatHelper.json'
 
           $checkDir = Join-Path $env:RUNNER_TEMP 'package-check'
           if (Test-Path $checkDir) { Remove-Item -Recurse -Force $checkDir }
-          Expand-Archive -Path 'dist/AiChatHelper.zip' -DestinationPath $checkDir -Force
+          Expand-Archive -Path 'dist/latest.zip' -DestinationPath $checkDir -Force
 
           $required = @(
             'AiChatHelper.dll',
@@ -151,8 +250,16 @@ jobs:
           )
           foreach ($file in $required) {
             if (-not (Test-Path (Join-Path $checkDir $file))) {
-              throw "Package dist/AiChatHelper.zip is missing required file: $file"
+              throw "Package dist/latest.zip is missing required file: $file"
             }
+          }
+
+          $packagedManifest = Get-Content -Raw -Path (Join-Path $checkDir 'AiChatHelper.json') | ConvertFrom-Json
+          if ($packagedManifest.AssemblyVersion -ne $env:VERSION) {
+            throw "Packaged manifest AssemblyVersion '$($packagedManifest.AssemblyVersion)' does not match '$env:VERSION'."
+          }
+          if ([int]$packagedManifest.DalamudApiLevel -ne [int]$env:DALAMUD_API_LEVEL) {
+            throw "Packaged manifest DalamudApiLevel '$($packagedManifest.DalamudApiLevel)' does not match '$env:DALAMUD_API_LEVEL'."
           }
 
           Write-Host "Staged package contents:"
@@ -160,104 +267,88 @@ jobs:
             Write-Host "  $($_.FullName.Substring($checkDir.Length + 1))"
           }
 
-      - name: Generate pluginmaster.json
+      - name: Generate repo.json
         shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = 'Stop'
 
-          if ($env:GITHUB_REF_TYPE -eq 'tag') {
-            $downloadUrl = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/AiChatHelper.zip"
-          }
-          else {
-            $downloadUrl = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/nightly/AiChatHelper.zip"
-          }
+          if (-not $env:VERSION) { throw "VERSION is not set" }
+          if (-not $env:DALAMUD_API_LEVEL) { throw "DALAMUD_API_LEVEL is not set" }
 
-          python .github/scripts/pluginmaster.py --manifest dist/AiChatHelper.json --download-url $downloadUrl --output dist/pluginmaster.json
+          $version = $env:VERSION
+          $downloadUrl = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$version/latest.zip"
+
+          python .github/scripts/pluginmaster.py --manifest dist/AiChatHelper.json --download-url $downloadUrl --api-level $env:DALAMUD_API_LEVEL --repository $env:GITHUB_REPOSITORY --output dist/repo.json
           if ($LASTEXITCODE -ne 0) { throw "pluginmaster.py failed with exit code $LASTEXITCODE" }
 
+          $entry = @(Get-Content -Raw -Path 'dist/repo.json' | ConvertFrom-Json)[0]
+          if ($entry.AssemblyVersion -ne $version) {
+            throw "repo.json AssemblyVersion '$($entry.AssemblyVersion)' does not match '$version'."
+          }
+          if ([int]$entry.DalamudApiLevel -ne [int]$env:DALAMUD_API_LEVEL) {
+            throw "repo.json DalamudApiLevel '$($entry.DalamudApiLevel)' does not match '$env:DALAMUD_API_LEVEL'."
+          }
+          foreach ($field in @('DownloadLinkInstall', 'DownloadLinkTesting', 'DownloadLinkUpdate')) {
+            if ($entry.$field -ne $downloadUrl) {
+              throw "repo.json $field '$($entry.$field)' does not match '$downloadUrl'."
+            }
+          }
+          if ($null -eq $entry.DownloadCount -or [int]$entry.DownloadCount -lt 0) {
+            throw "repo.json DownloadCount is invalid: '$($entry.DownloadCount)'."
+          }
+          if ($null -eq $entry.LastUpdate -or [long]$entry.LastUpdate -le 0) {
+            throw "repo.json LastUpdate is invalid: '$($entry.LastUpdate)'."
+          }
+
           Write-Host "Download URL: $downloadUrl"
-          Get-Content -Raw -Path 'dist/pluginmaster.json'
+          Get-Content -Raw -Path 'dist/repo.json'
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v7
         with:
-          name: AiChatHelper-${{ env.PACKAGE_VERSION }}
+          name: AiChatHelper-${{ env.BASE_VERSION }}.${{ github.run_number }}
           path: dist/*
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish nightly prerelease
-        if: github.ref == 'refs/heads/main' && github.ref_type == 'branch'
+      - name: Publish GitHub Release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
 
+          tag="v${VERSION}"
           short_sha="${GITHUB_SHA:0:7}"
           notes=$(cat <<EOF
-          Automated nightly build from \`main\`.
+          Automated build of AI Chat Helper.
 
-          Version: \`${PACKAGE_VERSION}\`
-          Commit: \`${short_sha}\`
+          Version: ${VERSION}
+          Dalamud API Level: ${DALAMUD_API_LEVEL}
+          Commit: ${short_sha}
 
-          Plugin repository URL (nightly):
-          https://github.com/${GITHUB_REPOSITORY}/releases/download/nightly/pluginmaster.json
+          Custom plugin repository:
+          https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/repo.json
           EOF
           )
 
-          if gh release view nightly >/dev/null 2>&1; then
-            gh release upload nightly dist/AiChatHelper.zip dist/pluginmaster.json --clobber
-            gh release edit nightly \
-              --title "Nightly build" \
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/latest.zip dist/repo.json --clobber
+            gh release edit "$tag" \
+              --title "AI Chat Helper ${tag}" \
               --notes "$notes" \
-              --prerelease \
-              --latest=false
+              --latest
           else
-            gh release create nightly dist/AiChatHelper.zip dist/pluginmaster.json \
+            gh release create "$tag" dist/latest.zip dist/repo.json \
               --target "$GITHUB_SHA" \
-              --title "Nightly build" \
-              --notes "$notes" \
-              --prerelease
-          fi
-
-      - name: Publish stable release
-        if: github.ref_type == 'tag'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-
-          short_sha="${GITHUB_SHA:0:7}"
-          notes=$(cat <<EOF
-          Automated release for \`${GITHUB_REF_NAME}\`.
-
-          Version: \`${PACKAGE_VERSION}\`
-          Commit: \`${short_sha}\`
-
-          Plugin repository URL (stable):
-          https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/pluginmaster.json
-          EOF
-          )
-
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/AiChatHelper.zip dist/pluginmaster.json --clobber
-            gh release edit "$GITHUB_REF_NAME" \
-              --title "AI Chat Helper $GITHUB_REF_NAME" \
-              --notes "$notes" \
-              --latest \
-              --prerelease=false
-          else
-            gh release create "$GITHUB_REF_NAME" dist/AiChatHelper.zip dist/pluginmaster.json \
-              --verify-tag \
-              --title "AI Chat Helper $GITHUB_REF_NAME" \
+              --title "AI Chat Helper ${tag}" \
               --notes "$notes" \
               --latest
           fi
 
-      - name: Update repo.json on main
-        if: github.ref_type == 'tag'
+      - name: Commit repo.json to main
         shell: bash
         run: |
           set -euo pipefail
@@ -266,12 +357,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch origin main
           git checkout -B main origin/main
-
-          download_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/AiChatHelper.zip"
-          python .github/scripts/pluginmaster.py \
-            --manifest dist/AiChatHelper.json \
-            --download-url "$download_url" \
-            --output repo.json
+          cp dist/repo.json repo.json
 
           git add repo.json
           if git diff --cached --quiet -- repo.json; then
@@ -279,12 +365,14 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore: update repo.json for ${GITHUB_REF_NAME}"
+          git commit -m "chore(release): update repo.json to v${VERSION} [skip ci]"
           for attempt in 1 2 3; do
             if git push origin main; then
               exit 0
             fi
-            git pull --rebase origin main
+            echo "Push failed (attempt ${attempt}); rebasing onto latest origin/main..." >&2
+            git fetch origin main
+            git rebase origin/main
           done
 
           echo "Failed to push updated repo.json to main" >&2

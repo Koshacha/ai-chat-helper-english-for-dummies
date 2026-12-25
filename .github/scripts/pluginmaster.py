@@ -1,27 +1,35 @@
 #!/usr/bin/env python3
-"""Generate a Dalamud Custom Plugin Repository manifest (pluginmaster.json).
+"""Generate a Dalamud Custom Plugin Repository manifest (repo.json).
 
 Reads the Dalamud plugin manifest produced by DalamudPackager (for example
 ``dist/AiChatHelper.json``) and wraps it in the single-entry JSON array that
-Dalamud's plugin repository format expects, adding download links and the
-repository flags.
+Dalamud's plugin repository format expects, adding download links, the
+current Dalamud API level, a fresh ``LastUpdate`` timestamp and the cumulative
+download count fetched from the GitHub Releases API.
 
 Usage:
     python .github/scripts/pluginmaster.py \
         --manifest dist/AiChatHelper.json \
-        --download-url https://github.com/<owner>/<repo>/releases/download/<tag>/AiChatHelper.zip \
-        --output dist/pluginmaster.json
+        --download-url https://github.com/<owner>/<repo>/releases/download/<tag>/latest.zip \
+        --api-level 15 \
+        --repository <owner>/<repo> \
+        --output dist/repo.json
 
 Only the Python standard library is used. The helper functions
-:func:`build_entry` and :func:`build_pluginmaster` are importable for tests.
+:func:`build_entry`, :func:`build_pluginmaster` and
+:func:`fetch_download_count` are importable for tests.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Any, Mapping, Optional, Sequence
 
@@ -36,22 +44,61 @@ REQUIRED_MANIFEST_FIELDS = (
     "DalamudApiLevel",
 )
 
+#: Release asset whose download counts are summed across all releases.
+DEFAULT_ASSET_NAME = "latest.zip"
+
+#: GitHub REST API base URL.
+GITHUB_API_URL = "https://api.github.com"
+
+#: Number of releases fetched per page (GitHub's maximum).
+RELEASES_PER_PAGE = 100
+
+
+def _resolve_api_level(manifest: Mapping[str, Any], api_level: Any = None) -> int:
+    value = manifest["DalamudApiLevel"] if api_level is None else api_level
+    if isinstance(value, bool):
+        raise ValueError(f"Dalamud API level must be an integer, got: {value!r}")
+    try:
+        resolved = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"Dalamud API level must be an integer, got: {value!r}"
+        ) from exc
+    if resolved <= 0:
+        raise ValueError(f"Dalamud API level must be positive, got: {resolved}")
+    return resolved
+
 
 def build_entry(
     manifest: Mapping[str, Any],
     download_url: str,
     changelog: Optional[str] = None,
+    *,
+    api_level: Any = None,
+    download_count: int = 0,
+    last_update: Optional[int] = None,
 ) -> dict[str, Any]:
     """Build one pluginmaster entry from a plugin manifest.
 
-    All fields from *manifest* are preserved untouched. The download links and
-    repository flags are then added (overriding any stale values for those
-    specific repository fields). ``Changelog`` is only added when *changelog*
-    is supplied; an existing ``Changelog`` field in the manifest is preserved.
+    All fields from *manifest* are preserved, then the repository metadata is
+    filled in with the values for the current build:
+
+    - ``AssemblyVersion`` comes from the manifest (verified by the workflow to
+      match the version passed to MSBuild);
+    - ``DalamudApiLevel`` comes from *api_level* when supplied, otherwise from
+      the manifest;
+    - ``DownloadLinkInstall``, ``DownloadLinkTesting`` and
+      ``DownloadLinkUpdate`` all point at *download_url*;
+    - ``TestingAssemblyVersion`` and ``TestingDalamudApiLevel`` mirror the
+      current stable values;
+    - ``DownloadCount`` is *download_count* and ``LastUpdate`` is *last_update*
+      (or the current UTC Unix timestamp);
+    - ``Changelog`` is only replaced when *changelog* is supplied.
 
     Raises:
         ValueError: if the manifest is not an object, is missing a required
-            field, or the download URL is not an https:// URL.
+            field, the download URL is not an https:// URL, the API level is
+            not a positive integer, or the download count is invalid.
     """
     if not isinstance(manifest, Mapping):
         raise ValueError("plugin manifest must be a JSON object")
@@ -67,16 +114,33 @@ def build_entry(
             f"download URL must start with https://, got: {download_url!r}"
         )
 
+    if isinstance(download_count, bool) or not isinstance(download_count, int):
+        raise ValueError(f"download count must be an integer, got: {download_count!r}")
+    if download_count < 0:
+        raise ValueError(f"download count must be non-negative, got: {download_count}")
+
+    resolved_api_level = _resolve_api_level(manifest, api_level)
+
+    if last_update is None:
+        resolved_last_update = int(time.time())
+    else:
+        if isinstance(last_update, bool) or not isinstance(last_update, int):
+            raise ValueError(
+                f"last_update must be an integer Unix timestamp, got: {last_update!r}"
+            )
+        resolved_last_update = last_update
+
     entry: dict[str, Any] = dict(manifest)
+    entry["DalamudApiLevel"] = resolved_api_level
     entry["DownloadLinkInstall"] = download_url
     entry["DownloadLinkTesting"] = download_url
     entry["DownloadLinkUpdate"] = download_url
-    entry.setdefault("TestingAssemblyVersion", entry["AssemblyVersion"])
-    entry.setdefault("TestingDalamudApiLevel", entry["DalamudApiLevel"])
+    entry["TestingAssemblyVersion"] = entry["AssemblyVersion"]
+    entry["TestingDalamudApiLevel"] = resolved_api_level
     entry["IsHide"] = False
     entry["IsTestingExclusive"] = False
-    entry["DownloadCount"] = 0
-    entry["LastUpdate"] = int(time.time())
+    entry["DownloadCount"] = download_count
+    entry["LastUpdate"] = resolved_last_update
     if changelog is not None:
         entry["Changelog"] = changelog
     return entry
@@ -86,14 +150,133 @@ def build_pluginmaster(
     manifest: Mapping[str, Any],
     download_url: str,
     changelog: Optional[str] = None,
+    *,
+    api_level: Any = None,
+    download_count: int = 0,
+    last_update: Optional[int] = None,
 ) -> list[dict[str, Any]]:
     """Return the pluginmaster JSON array (a single entry) for *manifest*."""
-    return [build_entry(manifest, download_url, changelog)]
+    return [
+        build_entry(
+            manifest,
+            download_url,
+            changelog,
+            api_level=api_level,
+            download_count=download_count,
+            last_update=last_update,
+        )
+    ]
+
+
+def _has_next_page(link_header: str, page_length: int) -> bool:
+    if link_header:
+        for part in link_header.split(","):
+            if 'rel="next"' in part:
+                return True
+        return False
+    return page_length >= RELEASES_PER_PAGE
+
+
+def fetch_download_count(
+    repository: str,
+    token: Optional[str] = None,
+    asset_name: str = DEFAULT_ASSET_NAME,
+    *,
+    timeout: float = 30.0,
+) -> int:
+    """Return the cumulative download count of *asset_name* across all releases.
+
+    Every page of ``GET /repos/{owner}/{repo}/releases`` is fetched and the
+    ``download_count`` of every matching asset is summed, so the counter in
+    Dalamud never resets when a new release is published.
+
+    Raises:
+        ValueError: if *repository* is not in ``owner/repo`` form.
+        RuntimeError: if the GitHub API request fails or returns invalid data.
+    """
+    if not isinstance(repository, str) or repository.count("/") != 1:
+        raise ValueError(
+            f"repository must be in 'owner/repo' form, got: {repository!r}"
+        )
+    owner, repo = repository.split("/", 1)
+    if not owner or not repo:
+        raise ValueError(
+            f"repository must be in 'owner/repo' form, got: {repository!r}"
+        )
+
+    base_url = (
+        f"{GITHUB_API_URL}/repos/"
+        f"{urllib.parse.quote(owner, safe='')}/{urllib.parse.quote(repo, safe='')}"
+        "/releases"
+    )
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "ai-chat-helper-ci",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    total = 0
+    page = 1
+    while True:
+        url = f"{base_url}?per_page={RELEASES_PER_PAGE}&page={page}"
+        request = urllib.request.Request(url, headers=headers, method="GET")
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                raw_body = response.read()
+                link_header = response.headers.get("Link", "")
+        except urllib.error.HTTPError as exc:
+            try:
+                detail = exc.read().decode("utf-8", errors="replace").strip()
+            except Exception:  # pragma: no cover - best effort diagnostics
+                detail = ""
+            if len(detail) > 300:
+                detail = detail[:300] + "..."
+            raise RuntimeError(
+                f"GitHub API request failed with HTTP {exc.code} for {url}"
+                + (f": {detail}" if detail else "")
+            ) from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise RuntimeError(f"GitHub API request failed for {url}: {exc}") from exc
+
+        try:
+            releases = json.loads(raw_body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise RuntimeError(
+                f"GitHub API returned invalid JSON for {url}: {exc}"
+            ) from exc
+
+        if not isinstance(releases, list):
+            raise RuntimeError(
+                f"GitHub API returned an unexpected response for {url}: expected a list"
+            )
+
+        for release in releases:
+            if not isinstance(release, Mapping):
+                continue
+            assets = release.get("assets")
+            if not isinstance(assets, list):
+                continue
+            for asset in assets:
+                if not isinstance(asset, Mapping) or asset.get("name") != asset_name:
+                    continue
+                count = asset.get("download_count", 0)
+                if isinstance(count, bool) or not isinstance(count, int):
+                    continue
+                if count > 0:
+                    total += count
+
+        if not _has_next_page(link_header, len(releases)):
+            break
+        page += 1
+
+    return total
 
 
 def _parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Generate a Dalamud Custom Plugin Repository pluginmaster.json.",
+        description="Generate a Dalamud Custom Plugin Repository repo.json.",
     )
     parser.add_argument(
         "--manifest",
@@ -104,13 +287,44 @@ def _parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--download-url",
         required=True,
-        help="HTTPS URL of the plugin package (AiChatHelper.zip) for this release.",
+        help="HTTPS URL of the plugin package (latest.zip) for this release.",
     )
     parser.add_argument(
         "--output",
         required=True,
         type=Path,
-        help="Path where the generated pluginmaster.json will be written.",
+        help="Path where the generated repo.json will be written.",
+    )
+    parser.add_argument(
+        "--api-level",
+        type=int,
+        default=None,
+        help=(
+            "Dalamud API level extracted from the Dalamud libraries used for "
+            "the build. Defaults to the manifest's DalamudApiLevel."
+        ),
+    )
+    parser.add_argument(
+        "--repository",
+        default=os.environ.get("GITHUB_REPOSITORY"),
+        help=(
+            "GitHub repository in 'owner/repo' form used to sum latest.zip "
+            "download counts across releases. Defaults to GITHUB_REPOSITORY."
+        ),
+    )
+    parser.add_argument(
+        "--token",
+        default=os.environ.get("GITHUB_TOKEN"),
+        help="GitHub token for the Releases API. Defaults to GITHUB_TOKEN.",
+    )
+    parser.add_argument(
+        "--download-count",
+        type=int,
+        default=None,
+        help=(
+            "Explicit cumulative download count. When omitted, it is fetched "
+            "from the GitHub Releases API for --repository."
+        ),
     )
     parser.add_argument(
         "--changelog",
@@ -141,11 +355,30 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
         return 1
 
+    download_count = args.download_count
+    if download_count is None:
+        if args.repository:
+            try:
+                download_count = fetch_download_count(
+                    args.repository,
+                    token=args.token,
+                )
+            except (ValueError, RuntimeError) as exc:
+                print(
+                    f"error: cannot fetch download count: {exc}",
+                    file=sys.stderr,
+                )
+                return 1
+        else:
+            download_count = 0
+
     try:
         pluginmaster = build_pluginmaster(
             manifest,
             args.download_url,
             changelog=args.changelog,
+            api_level=args.api_level,
+            download_count=download_count,
         )
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)

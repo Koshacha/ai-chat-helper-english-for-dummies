@@ -42,9 +42,7 @@ https://raw.githubusercontent.com/Koshacha/ai-chat-helper-english-for-dummies/ma
 
 3. Run `/xlplugins`, search for **AI Chat Helper**, and install it.
 
-The manifest is maintained in this repository as [`repo.json`](repo.json) and always points to the latest stable release.
-
-A nightly build from `main` is also available through the custom repository URL `https://github.com/Koshacha/ai-chat-helper-english-for-dummies/releases/download/nightly/pluginmaster.json`.
+The manifest is maintained in this repository as [`repo.json`](repo.json) and always points to the latest release. It is updated automatically on every push to `main` and whenever a new Dalamud API level is released. Each release is also published with its own `repo.json` and `latest.zip` assets on the [releases page](https://github.com/Koshacha/ai-chat-helper-english-for-dummies/releases).
 
 ### Development build
 

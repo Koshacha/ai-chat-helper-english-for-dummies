@@ -44,7 +44,7 @@ AiChatHelper/
     ConfigWindow.cs             # API, facts, prompts, mini bar options, channels
 .github/workflows/build.yml     # CI build, packaging and releases
 .github/scripts/pluginmaster.py # Custom repository manifest generator
-repo.json                       # Static stable plugin repository manifest served from main
+repo.json                       # Plugin repository manifest served from main, updated by CI
 ```
 
 ## Building from source
@@ -78,21 +78,25 @@ The bundled Noto Sans font is copied to `Assets/` inside the package and loaded 
 
 ## CI and releases
 
-`.github/workflows/build.yml` runs on every push to `main`, on tags matching `v*`, and on manual dispatch:
+`.github/workflows/build.yml` builds, versions and publishes the plugin automatically:
 
-- **Push to `main`:** builds and publishes a rolling `nightly` prerelease with version `0.1.<run_number>`; plugin updates see each new nightly build.
-- **Tag `v*`:** builds and publishes a stable GitHub Release (for example `git tag v0.1.0 && git push origin v0.1.0`), then regenerates `repo.json` on `main` so the stable custom repository URL serves the new version.
-- Each run uploads `AiChatHelper.zip` (the packaged plugin) and a generated `pluginmaster.json` for Custom Plugin Repositories.
-- The workflow uses .NET 10 on `windows-latest` and downloads a pinned Dalamud distribution archive, so local and CI builds use the same API surface.
+- **Triggers:** pushes to `main` (ignoring commits that only change `repo.json` or `README.md`), a schedule every 6 hours (`0 */6 * * *`), and manual `workflow_dispatch`.
+- **Change detection (`check-changes`):** pushes and manual runs always build. Scheduled runs download the current `latest.zip` from `goatcorp/dalamud-distrib`, read the Dalamud API level from the major version of `Dalamud.dll`, and compare it with `DalamudApiLevel` in the published `repo.json` on `main`. The build runs only when the Dalamud API level has increased.
+- **Versioning:** every build gets the version `1.0.0.<github.run_number>` (base `1.0.0` is defined by `BASE_VERSION` in the workflow). It is passed to MSBuild as `Version`, `AssemblyVersion` and `FileVersion`, so it ends up in the plugin assembly and manifest.
+- **Dalamud libraries:** the build uses the current unpinned Dalamud distribution (`main/latest.zip`), extracts its API level, and verifies that the packaged manifest matches both the build version and the extracted API level.
+- **Repository manifest:** `.github/scripts/pluginmaster.py` generates `repo.json` with the current `AssemblyVersion`, extracted `DalamudApiLevel`, fresh `LastUpdate`, three download links to `latest.zip` in the new release, and a cumulative `DownloadCount` summed over all `latest.zip` release assets via the GitHub Releases API.
+- **Release:** each build publishes a GitHub Release tagged `v1.0.0.<run_number>` with `latest.zip` and `repo.json` assets and marks it as the latest release.
+- **Commit back to `main`:** the generated `repo.json` is committed back to `main` by `github-actions[bot]` with the message `chore(release): update repo.json to v<version> [skip ci]`, so the Raw repository URL always serves the newest build.
+- The workflow uses .NET 10 on `windows-latest` and mirrors the local package layout (`latest.zip` inside `AiChatHelper/latest.zip`).
 - Publishing requires the repository to be public and the workflow token to have `contents: write` permission (configured in the workflow).
 
 Repository URLs:
 
 | Channel | Repository URL |
 | --- | --- |
-| Stable (static file on `main`) | `https://raw.githubusercontent.com/Koshacha/ai-chat-helper-english-for-dummies/main/repo.json` |
-| Stable (latest release asset) | `https://github.com/Koshacha/ai-chat-helper-english-for-dummies/releases/latest/download/pluginmaster.json` |
-| Nightly (latest push to `main`) | `https://github.com/Koshacha/ai-chat-helper-english-for-dummies/releases/download/nightly/pluginmaster.json` |
+| Raw file on `main` (always latest) | `https://raw.githubusercontent.com/Koshacha/ai-chat-helper-english-for-dummies/main/repo.json` |
+| Latest release asset | `https://github.com/Koshacha/ai-chat-helper-english-for-dummies/releases/latest/download/repo.json` |
+| Versioned release asset | `https://github.com/Koshacha/ai-chat-helper-english-for-dummies/releases/download/v<version>/repo.json` |
 
 ## Third-party notices
 
