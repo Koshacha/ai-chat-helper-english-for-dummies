@@ -40,6 +40,15 @@ public sealed class Configuration : IPluginConfiguration
 
     public HashSet<XivChatType> EnabledChatTypes { get; set; } = new(ChatChannels.DefaultEnabled);
 
+    /// <summary>Whether the compact quick-translate mini bar is visible on screen.</summary>
+    public bool ShowMiniBar { get; set; }
+
+    /// <summary>Prevents the mini bar from being dragged when enabled.</summary>
+    public bool LockMiniBarPosition { get; set; }
+
+    /// <summary>Collapses the mini bar result one second after a variant is copied.</summary>
+    public bool AutoHideResultAfterCopy { get; set; }
+
     /// <summary>
     /// Runtime null/range guards for values that may come back null or out of range after JSON
     /// deserialization. Intentionally does not overwrite user prompts or the enabled channel set

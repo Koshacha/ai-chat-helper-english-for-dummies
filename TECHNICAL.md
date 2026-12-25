@@ -40,7 +40,8 @@ AiChatHelper/
     LlmClient.cs                # Stateless async HttpClient client
   Windows/
     MainWindow.cs               # History, context controls, input, copy feedback
-    ConfigWindow.cs             # API, facts, prompts, channels
+    MiniBarWindow.cs            # Compact Translate-only HUD mini bar
+    ConfigWindow.cs             # API, facts, prompts, mini bar options, channels
 .github/workflows/build.yml     # CI build, packaging and releases
 .github/scripts/pluginmaster.py # Custom repository manifest generator
 repo.json                       # Static stable plugin repository manifest served from main
@@ -73,7 +74,7 @@ AiChatHelper/bin/x64/Release/AiChatHelper/latest.zip
 
 For a development plugin, add `AiChatHelper/bin/x64/Debug/AiChatHelper.dll` to the dev plugin locations in `/xlsettings` (or install the packaged `latest.zip` from a Release build).
 
-The bundled Noto Sans font is copied to `Assets/` inside the package and loaded at runtime for both plugin windows. It covers Latin, Greek, Cyrillic and common punctuation, so Cyrillic input stays readable even though the game's default AXIS font does not reliably include Cyrillic glyphs. If the font file is missing, the plugin falls back to the default Dalamud font.
+The bundled Noto Sans font is copied to `Assets/` inside the package and loaded at runtime for all plugin windows. It covers Latin, Greek, Cyrillic and common punctuation, so Cyrillic input stays readable even though the game's default AXIS font does not reliably include Cyrillic glyphs. If the font file is missing, the plugin falls back to the default Dalamud font.
 
 ## CI and releases
 

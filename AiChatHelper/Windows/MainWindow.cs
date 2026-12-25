@@ -136,6 +136,30 @@ public sealed class MainWindow : Window, IDisposable
         }
 
         ImGui.SameLine();
+        var showMiniBar = plugin.Configuration.ShowMiniBar;
+        if (showMiniBar)
+        {
+            ImGui.PushStyleColor(ImGuiCol.Button, ActiveModeButton);
+            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, ActiveModeButtonHovered);
+            ImGui.PushStyleColor(ImGuiCol.ButtonActive, ActiveModeButtonActive);
+        }
+
+        if (ImGui.Button("Mini Bar"))
+        {
+            plugin.ToggleMiniBar();
+        }
+
+        if (showMiniBar)
+        {
+            ImGui.PopStyleColor(3);
+        }
+
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetTooltip("Toggle the quick-translate mini bar (/trmini)");
+        }
+
+        ImGui.SameLine();
         if (ImGui.Button("Settings"))
         {
             plugin.ToggleConfigUi();

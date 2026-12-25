@@ -64,6 +64,7 @@ public sealed class ConfigWindow : Window, IDisposable
         DrawApiSettings(config);
         DrawCharacterFacts(config);
         DrawPrompts(config);
+        DrawMiniBar(plugin);
         DrawChatChannels(config);
     }
 
@@ -235,6 +236,39 @@ public sealed class ConfigWindow : Window, IDisposable
         }
 
         ImGui.PopID();
+        ImGui.Spacing();
+    }
+
+    private static void DrawMiniBar(Plugin plugin)
+    {
+        var config = plugin.Configuration;
+        DrawSectionHeader("Mini Bar");
+        ImGui.TextWrapped(
+            "A compact floating quick-translate bar that stays on screen while you play. " +
+            "Toggle it with /trmini, /tr bar, or the Mini Bar button in the main window.");
+        ImGui.Spacing();
+
+        var show = config.ShowMiniBar;
+        if (ImGui.Checkbox("Show Mini Bar", ref show))
+        {
+            plugin.SetMiniBarVisible(show);
+        }
+
+        var locked = config.LockMiniBarPosition;
+        if (ImGui.Checkbox("Lock Mini Bar position", ref locked))
+        {
+            config.LockMiniBarPosition = locked;
+            config.Save();
+        }
+
+        var autoHide = config.AutoHideResultAfterCopy;
+        if (ImGui.Checkbox("Auto-hide result after Copy", ref autoHide))
+        {
+            config.AutoHideResultAfterCopy = autoHide;
+            config.Save();
+        }
+
+        ImGui.TextDisabled("Drag the mini bar by any empty area to move it. Its position is saved automatically.");
         ImGui.Spacing();
     }
 

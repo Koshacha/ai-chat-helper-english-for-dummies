@@ -1,0 +1,448 @@
+using System.Collections.Concurrent;
+using System.Numerics;
+using AiChatHelper.Llm;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using Dalamud.Interface.Utility;
+using Dalamud.Interface.Windowing;
+
+namespace AiChatHelper.Windows;
+
+/// <summary>
+/// Compact always-available quick-translate HUD widget. It only uses Translate mode and keeps the
+/// result collapsed until a response arrives. Requests run through the same Plugin.SendAsync path
+/// as the main window, so prompts, character facts and chat context are shared.
+/// </summary>
+public sealed class MiniBarWindow : Window, IDisposable
+{
+    private const string WindowTitle = "AI Chat Helper Mini Bar###AiChatHelperMiniBar";
+    private const string InputHint = "Quick translate...";
+    private const string TranslateTooltip = "Translate (Enter)";
+    private const string TranslatingTooltip = "Translating...";
+    private const string CopyTooltip = "Copy";
+    private const string CopiedTooltip = "Copied!";
+    private const string ClearResultTooltip = "Clear result";
+    private const string NaturalLabel = "Natural";
+    private const string ShortLabel = "Short";
+    private const string FallbackLabel = "Raw response";
+    private const string ErrorLabel = "Error";
+    private const string EmptyResponseLabel = "(empty response)";
+
+    private const int MaxInputLength = 2000;
+    private const long CopyFeedbackMilliseconds = 1500;
+    private const long AutoHideDelayMilliseconds = 1000;
+    private const float InputWidth = 260f;
+
+    private const ImGuiWindowFlags BaseFlags =
+        ImGuiWindowFlags.NoTitleBar
+        | ImGuiWindowFlags.AlwaysAutoResize
+        | ImGuiWindowFlags.NoScrollbar
+        | ImGuiWindowFlags.NoCollapse;
+
+    private static readonly Vector4 TranslateAccent = new(0.45f, 0.74f, 1.00f, 1f);
+    private static readonly Vector4 ErrorColor = new(1.00f, 0.42f, 0.42f, 1f);
+    private static readonly Vector4 FallbackColor = new(0.95f, 0.78f, 0.45f, 1f);
+    private static readonly Vector4 CopiedButton = new(0.20f, 0.52f, 0.30f, 1f);
+    private static readonly Vector4 CopiedButtonHovered = new(0.24f, 0.60f, 0.35f, 1f);
+    private static readonly Vector4 CopiedButtonActive = new(0.17f, 0.45f, 0.26f, 1f);
+
+    private readonly Plugin plugin;
+    private readonly ConcurrentQueue<AssistantResult> completions = new();
+
+    private string inputText = string.Empty;
+    private bool isBusy;
+    private AssistantResult? result;
+    private string? copiedKey;
+    private long copiedUntil;
+    private long? hideResultAt;
+    private volatile bool disposed;
+
+    public MiniBarWindow(Plugin plugin)
+        : base(WindowTitle)
+    {
+        this.plugin = plugin;
+
+        Flags = BuildFlags();
+        IsOpen = plugin.Configuration.ShowMiniBar;
+        DisableWindowSounds = true;
+        RespectCloseHotkey = false;
+    }
+
+    public override void Update()
+    {
+        // Refresh the flags from settings so locking or unlocking the position applies immediately.
+        Flags = BuildFlags();
+    }
+
+    public override void Draw()
+    {
+        if (disposed)
+        {
+            return;
+        }
+
+        Flags = BuildFlags();
+
+        // The bundled font covers Cyrillic, so Russian input remains readable in the mini bar.
+        using var fontScope = plugin.UiFont.Push();
+        DrainCompletions();
+        MaybeAutoHideResult();
+        DrawInputRow();
+        DrawResult();
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+    }
+
+    private ImGuiWindowFlags BuildFlags() =>
+        BaseFlags | (plugin.Configuration.LockMiniBarPosition ? ImGuiWindowFlags.NoMove : 0);
+
+    private void DrainCompletions()
+    {
+        while (completions.TryDequeue(out var outcome))
+        {
+            isBusy = false;
+            result = outcome;
+            copiedKey = null;
+            hideResultAt = null;
+
+            if (outcome.IsError)
+            {
+                Plugin.Log.Warning(
+                    "AI Chat Helper mini bar request returned an error: {Error}",
+                    outcome.Error ?? "Unknown error.");
+            }
+        }
+    }
+
+    private void MaybeAutoHideResult()
+    {
+        if (result is null || hideResultAt is null)
+        {
+            return;
+        }
+
+        if (!plugin.Configuration.AutoHideResultAfterCopy)
+        {
+            hideResultAt = null;
+            return;
+        }
+
+        if (Environment.TickCount64 >= hideResultAt.Value)
+        {
+            ClearResult();
+        }
+    }
+
+    private void DrawInputRow()
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        var inputWidth = InputWidth * scale;
+        var buttonSize = new Vector2(ImGui.GetFrameHeight(), ImGui.GetFrameHeight());
+
+        ImGui.SetNextItemWidth(inputWidth);
+        var enterPressed = ImGui.InputTextWithHint(
+            "##MiniTranslateInput",
+            InputHint,
+            ref inputText,
+            MaxInputLength,
+            ImGuiInputTextFlags.EnterReturnsTrue);
+
+        ImGui.SameLine();
+
+        // Enable state is computed after the input was drawn so it reflects the text typed this frame.
+        var canSend = !isBusy && !string.IsNullOrWhiteSpace(inputText);
+        var buttonClicked = DrawIconButton(
+            "##MiniTranslateButton",
+            isBusy ? FontAwesomeIcon.Spinner : FontAwesomeIcon.WandMagicSparkles,
+            buttonSize,
+            isBusy ? TranslatingTooltip : TranslateTooltip,
+            disabled: !canSend);
+
+        if (canSend && (enterPressed || buttonClicked))
+        {
+            Submit();
+        }
+    }
+
+    private void Submit()
+    {
+        if (isBusy)
+        {
+            return;
+        }
+
+        var text = inputText.Trim();
+        if (text.Length == 0)
+        {
+            return;
+        }
+
+        inputText = string.Empty;
+        ClearResult();
+        isBusy = true;
+
+        _ = SendRequestAsync(text);
+    }
+
+    /// <summary>
+    /// Runs the request off the UI thread and publishes the outcome through the completion queue.
+    /// Never touches ImGui or window state directly.
+    /// </summary>
+    private async Task SendRequestAsync(string text)
+    {
+        AssistantResult outcome;
+        try
+        {
+            // The mini bar is Translate-only and always includes the current context and character facts.
+            outcome = await plugin.SendAsync(AssistantMode.Translate, text, ignoreContext: false).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            outcome = AssistantResult.Failure(AssistantMode.Translate, "Request cancelled.");
+        }
+        catch (Exception ex)
+        {
+            if (!disposed)
+            {
+                Plugin.Log.Error(ex, "AI Chat Helper mini bar request failed unexpectedly.");
+            }
+
+            outcome = AssistantResult.Failure(AssistantMode.Translate, $"Request failed: {ex.Message}");
+        }
+
+        completions.Enqueue(outcome);
+    }
+
+    private void DrawResult()
+    {
+        var current = result;
+        if (current is null)
+        {
+            return;
+        }
+
+        var scale = ImGuiHelpers.GlobalScale;
+        var style = ImGui.GetStyle();
+        var contentWidth = (InputWidth * scale) + style.ItemSpacing.X + ImGui.GetFrameHeight();
+
+        ImGui.Separator();
+
+        if (current.IsError)
+        {
+            DrawResultBlock(
+                "error",
+                ErrorLabel,
+                current.Error ?? "Unknown error.",
+                ErrorColor,
+                showCopy: false,
+                showClose: true,
+                ErrorColor,
+                contentWidth);
+            return;
+        }
+
+        if (current.IsFallback)
+        {
+            DrawResultBlock(
+                "fallback",
+                FallbackLabel,
+                current.Natural,
+                FallbackColor,
+                showCopy: true,
+                showClose: true,
+                textColor: null,
+                contentWidth);
+            return;
+        }
+
+        var continueDrawing = DrawResultBlock(
+            "natural",
+            NaturalLabel,
+            current.Natural,
+            TranslateAccent,
+            showCopy: true,
+            showClose: true,
+            textColor: null,
+            contentWidth);
+
+        if (!continueDrawing)
+        {
+            return;
+        }
+
+        ImGui.Spacing();
+        DrawResultBlock(
+            "short",
+            ShortLabel,
+            current.Short,
+            TranslateAccent,
+            showCopy: true,
+            showClose: false,
+            textColor: null,
+            contentWidth);
+    }
+
+    /// <summary>
+    /// Draws one compact result section: a label row with tiny action buttons followed by wrapped text.
+    /// Returns false when the close button cleared the result, so the caller stops drawing further sections.
+    /// </summary>
+    private bool DrawResultBlock(
+        string key,
+        string label,
+        string? text,
+        Vector4 labelColor,
+        bool showCopy,
+        bool showClose,
+        Vector4? textColor,
+        float contentWidth)
+    {
+        var style = ImGui.GetStyle();
+        var actionSize = ImGui.GetFrameHeight();
+        var startX = ImGui.GetCursorPosX();
+        var lineY = ImGui.GetCursorPosY();
+        var hasText = !string.IsNullOrEmpty(text);
+
+        ImGui.PushID(key);
+
+        var now = Environment.TickCount64;
+        var isCopied = copiedKey == key && now < copiedUntil;
+        var copyClicked = false;
+        var closeClicked = false;
+
+        // Center the label vertically against the action buttons on the same compact row.
+        var labelOffsetY = MathF.Max((actionSize - ImGui.GetTextLineHeight()) * 0.5f, 0f);
+        ImGui.SetCursorPos(new Vector2(startX, lineY + labelOffsetY));
+        ImGui.TextColored(in labelColor, label);
+
+        var right = startX + contentWidth;
+        if (showClose)
+        {
+            right -= actionSize;
+            ImGui.SetCursorPos(new Vector2(right, lineY));
+            closeClicked = DrawIconButton(
+                "##CloseResult",
+                FontAwesomeIcon.Times,
+                new Vector2(actionSize, actionSize),
+                ClearResultTooltip);
+            right -= style.ItemSpacing.X;
+        }
+
+        if (showCopy && hasText)
+        {
+            right -= actionSize;
+            ImGui.SetCursorPos(new Vector2(right, lineY));
+            copyClicked = DrawIconButton(
+                "##CopyResult",
+                isCopied ? FontAwesomeIcon.Check : FontAwesomeIcon.Copy,
+                new Vector2(actionSize, actionSize),
+                isCopied ? CopiedTooltip : CopyTooltip,
+                highlight: isCopied);
+        }
+
+        ImGui.PopID();
+
+        if (closeClicked)
+        {
+            ClearResult();
+            return false;
+        }
+
+        if (copyClicked && hasText)
+        {
+            CopyVariant(key, text!);
+        }
+
+        ImGui.SetCursorPos(new Vector2(startX, lineY + actionSize + (style.ItemSpacing.Y * 0.5f)));
+
+        if (!hasText)
+        {
+            ImGui.TextDisabled(EmptyResponseLabel);
+            return true;
+        }
+
+        if (textColor is { } color)
+        {
+            ImGui.PushStyleColor(ImGuiCol.Text, color);
+        }
+
+        // AlwaysAutoResize windows expand to fit wrapped text, so wrapping must use the fixed row width.
+        ImGui.PushTextWrapPos(startX + contentWidth);
+        ImGui.TextWrapped(text!);
+        ImGui.PopTextWrapPos();
+
+        if (textColor is not null)
+        {
+            ImGui.PopStyleColor();
+        }
+
+        return true;
+    }
+
+    private void CopyVariant(string key, string text)
+    {
+        ImGui.SetClipboardText(text);
+
+        var now = Environment.TickCount64;
+        copiedKey = key;
+        copiedUntil = now + CopyFeedbackMilliseconds;
+        hideResultAt = plugin.Configuration.AutoHideResultAfterCopy
+            ? now + AutoHideDelayMilliseconds
+            : null;
+    }
+
+    private void ClearResult()
+    {
+        result = null;
+        copiedKey = null;
+        hideResultAt = null;
+    }
+
+    private bool DrawIconButton(
+        string id,
+        FontAwesomeIcon icon,
+        Vector2 size,
+        string tooltip,
+        bool disabled = false,
+        bool highlight = false)
+    {
+        if (disabled)
+        {
+            ImGui.BeginDisabled();
+        }
+
+        if (highlight)
+        {
+            ImGui.PushStyleColor(ImGuiCol.Button, CopiedButton);
+            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, CopiedButtonHovered);
+            ImGui.PushStyleColor(ImGuiCol.ButtonActive, CopiedButtonActive);
+        }
+
+        bool clicked;
+        using (plugin.IconFont.Push())
+        {
+            clicked = ImGui.Button($"{icon.ToIconString()}{id}", size);
+        }
+
+        var hovered = ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled);
+
+        if (highlight)
+        {
+            ImGui.PopStyleColor(3);
+        }
+
+        if (disabled)
+        {
+            ImGui.EndDisabled();
+        }
+
+        if (hovered)
+        {
+            ImGui.SetTooltip(tooltip);
+        }
+
+        return clicked;
+    }
+}

@@ -16,6 +16,7 @@ namespace AiChatHelper;
 public sealed class Plugin : IDalamudPlugin
 {
     private const string MainCommand = "/tr";
+    private const string MiniCommand = "/trmini";
     private const string ConfigCommand = "/trconfig";
 
     [PluginService] internal static IDalamudPluginInterface PluginInterface { get; private set; } = null!;
@@ -34,8 +35,11 @@ public sealed class Plugin : IDalamudPlugin
 
     internal IFontHandle UiFont => uiFont;
 
+    internal IFontHandle IconFont => PluginInterface.UiBuilder.IconFontHandle;
+
     private readonly ConfigWindow configWindow;
     private readonly MainWindow mainWindow;
+    private readonly MiniBarWindow miniBarWindow;
     private readonly LlmClient llmClient;
     private readonly IFontHandle uiFont;
     private readonly CancellationTokenSource lifetimeCts = new();
@@ -49,13 +53,19 @@ public sealed class Plugin : IDalamudPlugin
         llmClient = new LlmClient();
         configWindow = new ConfigWindow(this);
         mainWindow = new MainWindow(this);
+        miniBarWindow = new MiniBarWindow(this);
 
         WindowSystem.AddWindow(configWindow);
         WindowSystem.AddWindow(mainWindow);
+        WindowSystem.AddWindow(miniBarWindow);
 
         CommandManager.AddHandler(MainCommand, new CommandInfo(OnMainCommand)
         {
-            HelpMessage = "Toggle the AI Chat Helper window.",
+            HelpMessage = "Toggle the AI Chat Helper window. Use '/tr bar' to toggle the quick-translate mini bar.",
+        });
+        CommandManager.AddHandler(MiniCommand, new CommandInfo(OnMiniCommand)
+        {
+            HelpMessage = "Toggle the compact quick-translate mini bar.",
         });
         CommandManager.AddHandler(ConfigCommand, new CommandInfo(OnConfigCommand)
         {
@@ -110,13 +120,38 @@ public sealed class Plugin : IDalamudPlugin
         ContextBuffer.Add(type, message.Sender.TextValue, message.Message.TextValue);
     }
 
-    private void OnMainCommand(string command, string arguments) => ToggleMainUi();
+    private void OnMainCommand(string command, string arguments)
+    {
+        if (arguments.Trim().Equals("bar", StringComparison.OrdinalIgnoreCase))
+        {
+            ToggleMiniBar();
+            return;
+        }
+
+        ToggleMainUi();
+    }
+
+    private void OnMiniCommand(string command, string arguments) => ToggleMiniBar();
 
     private void OnConfigCommand(string command, string arguments) => ToggleConfigUi();
 
     internal void ToggleConfigUi() => configWindow.Toggle();
 
     internal void ToggleMainUi() => mainWindow.Toggle();
+
+    internal void ToggleMiniBar() => SetMiniBarVisible(!Configuration.ShowMiniBar);
+
+    internal void SetMiniBarVisible(bool visible)
+    {
+        if (Configuration.ShowMiniBar == visible && miniBarWindow.IsOpen == visible)
+        {
+            return;
+        }
+
+        Configuration.ShowMiniBar = visible;
+        miniBarWindow.IsOpen = visible;
+        Configuration.Save();
+    }
 
     public void Dispose()
     {
@@ -129,12 +164,14 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUi;
 
         CommandManager.RemoveHandler(MainCommand);
+        CommandManager.RemoveHandler(MiniCommand);
         CommandManager.RemoveHandler(ConfigCommand);
 
         WindowSystem.RemoveAllWindows();
 
         configWindow.Dispose();
         mainWindow.Dispose();
+        miniBarWindow.Dispose();
         uiFont.Dispose();
         llmClient.Dispose();
         lifetimeCts.Dispose();

@@ -15,6 +15,7 @@ Type a message and get two English versions to copy into chat, or switch to Ask 
 - **API presets:** OpenAI, DeepSeek, Google Gemini, OpenRouter, and Custom. Choosing a preset fills the endpoint and its default model; both fields stay editable.
 - **Flexible prompts:** both system prompts can be edited and reset to their defaults.
 - **In-memory history:** requests and answer cards live only until the plugin is reloaded; nothing is written to disk.
+- **Mini Bar:** a compact, draggable quick-translate HUD widget for duties. It stays collapsed to a single input row until a response arrives, then shows Natural and Short variants with copy buttons. Visibility, position lock, and optional auto-hide after copying are saved in settings.
 - **English UI with Cyrillic support:** all interface text is English, while input fields accept UTF-8/Cyrillic. A bundled Noto Sans font makes Russian text readable in the plugin windows.
 
 ## Commands
@@ -22,9 +23,11 @@ Type a message and get two English versions to copy into chat, or switch to Ask 
 | Command | Description |
 | --- | --- |
 | `/tr` | Toggle the AI Chat Helper window. |
+| `/trmini` | Toggle the compact quick-translate Mini Bar. |
+| `/tr bar` | Toggle the compact quick-translate Mini Bar. |
 | `/trconfig` | Toggle the AI Chat Helper settings window. |
 
-Both windows are also reachable from the Dalamud plugin installer buttons.
+The main window and settings are also reachable from the Dalamud plugin installer buttons. The Mini Bar can also be toggled with the **Mini Bar** button in the main window header.
 
 ## Installation
 
@@ -56,6 +59,17 @@ See [TECHNICAL.md](TECHNICAL.md#building-from-source).
 5. While the request is running, **Thinking...** is shown and sending again is blocked. Use **Copy** on the variant you like; the button shows **Copied!** for 1.5 seconds.
 6. Tick **Ignore chat context** when a request should not include the recent chat buffer.
 
+### Mini Bar
+
+Open the Mini Bar with `/trmini`, `/tr bar`, or the **Mini Bar** button in the main window header. It is a compact floating widget that can stay on screen during dungeons and raids without opening the main window:
+
+1. Click the **Quick translate...** field, type a message (Cyrillic is supported), and press `Enter` or the sparkles button.
+2. While the request runs, the button is disabled and shows a spinner. The result area stays hidden until a response arrives.
+3. On success, **Natural** and **Short** variants appear under the input. Use the copy icon next to a variant to copy it; the icon turns into a check mark with **Copied!** feedback.
+4. Use the `×` button in the result header to clear the result and collapse the bar back to one row.
+
+The Mini Bar uses Translate mode only and automatically includes Character Facts and the current chat context. Drag it by any empty area to move it; its position is saved automatically. Visibility is restored on the next login.
+
 ## Configuration
 
 ### API presets
@@ -83,6 +97,14 @@ Facts are reference data appended to the system prompt; they are not sent as a s
 ### Prompts
 
 **Translate System Prompt** and **Ask System Prompt** each have a **Reset to Default** button. Leaving a prompt empty falls back to the built-in default at request time. Prompts are written for FFXIV slang, chat etiquette, party roles, duties, and common abbreviations.
+
+### Mini Bar options
+
+The **Mini Bar** section in settings contains:
+
+- **Show Mini Bar** — same saved visibility toggle as `/trmini` and the main window button.
+- **Lock Mini Bar position** — prevents accidental dragging in combat.
+- **Auto-hide result after Copy** — collapses the result one second after copying a variant.
 
 ### Chat channels
 
