@@ -23,6 +23,10 @@ The resolved address is always shown under the endpoint field in settings.
 
 `Configuration.ShowMiniBar` stores the user's preference, while `MiniBarWindow.IsOpen` is the effective visibility. `Plugin.OnDraw` (subscribed to `UiBuilder.Draw` before `WindowSystem.Draw`) calls `UpdateMiniBarVisibility()` every UI frame, setting `IsOpen` to `ShowMiniBar && IsInGameWorld`. `IsInGameWorld` requires `IClientState.IsLoggedIn` and neither `ConditionFlag.BetweenAreas` nor `BetweenAreas51`, so the bar is hidden on menus, character selection, loading/zoning screens, and when logged out without modifying the saved preference. `SetMiniBarVisible` only updates and saves the preference and refreshes effective visibility, so enabling the bar outside the world shows it as soon as the player enters it. The in-world check is isolated so cutscene-based hiding can be added later.
 
+## Mini Bar result lifetime
+
+When `MiniBarWindow.DrainCompletions()` publishes a completion, it records `resultExpiresAt = Environment.TickCount64 + 15000` (monotonic clock, started when the result is ready rather than at `Submit`). `MaybeExpireResult()` runs every draw before the collapsed early-return and calls `ClearResult()`, which clears the result, copy feedback, and auto-hide state but never touches `inputText`. A new `Submit` or any manual close clears the timer, copying does not reset it, and optional auto-hide after copy can still clear the result earlier. While the window is expanded and a timed result is shown, `DrawResultTimerBar()` uses the window draw list clipped to the window rect to paint a 2px-scaled bottom-edge track and `TranslateAccent` fill proportional to remaining time; it is skipped when collapsed or when no result is displayed.
+
 ## Privacy and safety implementation
 
 - Uses only standard Dalamud services: `IDalamudPluginInterface`, `IChatGui`, `ICommandManager`, `IPluginLog`, `IClientState`, and `ICondition` through `[PluginService]`.
