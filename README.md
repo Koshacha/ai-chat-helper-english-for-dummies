@@ -64,9 +64,9 @@ Open the Mini Bar with `/trmini`, `/tr bar`, or the **Mini Bar** button in the m
 
 1. Click the **Quick translate...** field, type a message (Cyrillic is supported), and press `Enter` or the sparkles button.
 2. While the request runs, the button is disabled and shows a spinner. The result area stays hidden until a response arrives.
-3. On success, **Natural** and **Short** variants appear under the input. Use the copy icon next to a variant to copy it; the icon turns into a check mark with **Copied!** feedback.
+3. On success, **Natural** and **Short** variants appear under the input. Use the copy icon next to a variant to copy it; the icon turns into a check mark with **Copied!** feedback. A thin blue bar along the bottom edge shows the remaining 15 seconds before the result clears itself; your typed input is kept, and a new request, manual close, or auto-hide after copying clears the result sooner.
 4. Use the `×` button in the result header to clear the result and collapse the bar back to one row.
-5. Click the arrow button on the left to collapse the Mini Bar to just that button, and click it again to expand. Input, results, copy state, and in-flight requests are kept while collapsed.
+5. Click the arrow button on the left to collapse the Mini Bar to just that button, and click it again to expand. Input, results, copy state, and in-flight requests are kept while collapsed; the result expiry timer keeps running while collapsed, and the bar is shown again on expand if the result is still live.
 
 The Mini Bar uses Translate mode only and automatically includes Character Facts and the current chat context. Drag it by any empty area to move it; its position is saved automatically. Your visibility preference and manual collapsed state are restored on the next login, and the bar appears automatically whenever you enter the game world with the preference enabled.
 

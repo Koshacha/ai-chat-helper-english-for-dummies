@@ -21,7 +21,9 @@ public sealed class MiniBarWindow : Window, IDisposable
     private const int MaxInputLength = 2000;
     private const long CopyFeedbackMilliseconds = 1500;
     private const long AutoHideDelayMilliseconds = 1000;
+    private const long ResultLifetimeMilliseconds = 15000;
     private const float InputWidth = 260f;
+    private const float ResultBarThickness = 2f;
 
     private const ImGuiWindowFlags BaseFlags =
         ImGuiWindowFlags.NoTitleBar
@@ -35,6 +37,7 @@ public sealed class MiniBarWindow : Window, IDisposable
     private static readonly Vector4 CopiedButton = new(0.20f, 0.52f, 0.30f, 1f);
     private static readonly Vector4 CopiedButtonHovered = new(0.24f, 0.60f, 0.35f, 1f);
     private static readonly Vector4 CopiedButtonActive = new(0.17f, 0.45f, 0.26f, 1f);
+    private static readonly Vector4 ResultBarTrack = new(0f, 0f, 0f, 0.35f);
 
     private readonly Plugin plugin;
     private readonly ConcurrentQueue<AssistantResult> completions = new();
@@ -45,6 +48,7 @@ public sealed class MiniBarWindow : Window, IDisposable
     private string? copiedKey;
     private long copiedUntil;
     private long? hideResultAt;
+    private long? resultExpiresAt;
     private volatile bool disposed;
 
     public MiniBarWindow(Plugin plugin)
@@ -81,6 +85,7 @@ public sealed class MiniBarWindow : Window, IDisposable
         using var fontScope = plugin.UiFont.Push();
         DrainCompletions();
         MaybeAutoHideResult();
+        MaybeExpireResult();
 
         if (plugin.Configuration.MiniBarCollapsed)
         {
@@ -91,6 +96,7 @@ public sealed class MiniBarWindow : Window, IDisposable
 
         DrawInputRow(texts);
         DrawResult(texts);
+        DrawResultTimerBar();
     }
 
     internal void RefreshTitle(ILocalization texts) => WindowName = BuildWindowTitle(texts.MiniBarWindowTitle);
@@ -113,6 +119,8 @@ public sealed class MiniBarWindow : Window, IDisposable
             result = outcome;
             copiedKey = null;
             hideResultAt = null;
+            // The lifetime starts when the result becomes available on the UI thread, not at Submit.
+            resultExpiresAt = Environment.TickCount64 + ResultLifetimeMilliseconds;
 
             if (outcome.IsError)
             {
@@ -120,6 +128,19 @@ public sealed class MiniBarWindow : Window, IDisposable
                     "AI Chat Helper mini bar request returned an error: {Error}",
                     outcome.Error ?? plugin.Localization.UnknownError);
             }
+        }
+    }
+
+    private void MaybeExpireResult()
+    {
+        if (result is null || resultExpiresAt is null)
+        {
+            return;
+        }
+
+        if (Environment.TickCount64 >= resultExpiresAt.Value)
+        {
+            ClearResult();
         }
     }
 
@@ -410,14 +431,53 @@ public sealed class MiniBarWindow : Window, IDisposable
         hideResultAt = plugin.Configuration.AutoHideResultAfterCopy
             ? now + AutoHideDelayMilliseconds
             : null;
+        // Copying leaves resultExpiresAt untouched so the 15-second result lifetime keeps running.
     }
 
+    /// <summary>
+    /// Clears only the displayed translation result and its transient state. The input field is
+    /// intentionally never touched here, so expiry never discards text the user typed meanwhile.
+    /// </summary>
     private void ClearResult()
     {
         result = null;
         copiedKey = null;
         hideResultAt = null;
+        resultExpiresAt = null;
     }
+
+    private void DrawResultTimerBar()
+    {
+        if (result is null || resultExpiresAt is null)
+        {
+            return;
+        }
+
+        var remaining = resultExpiresAt.Value - Environment.TickCount64;
+        if (remaining <= 0)
+        {
+            return;
+        }
+
+        var progress = Math.Clamp((float)remaining / ResultLifetimeMilliseconds, 0f, 1f);
+        var scale = ImGuiHelpers.GlobalScale;
+        var barHeight = ResultBarThickness * scale;
+        var windowPos = ImGui.GetWindowPos();
+        var windowSize = ImGui.GetWindowSize();
+        var barMin = new Vector2(windowPos.X, windowPos.Y + windowSize.Y - barHeight);
+        var barMax = windowPos + windowSize;
+
+        // Draw through the window draw list so the bar never affects layout or auto-resize.
+        var drawList = ImGui.GetWindowDrawList();
+        drawList.PushClipRect(windowPos, windowPos + windowSize, true);
+        drawList.AddRectFilled(barMin, barMax, ToColor(ResultBarTrack));
+
+        var fillMax = new Vector2(barMin.X + ((barMax.X - barMin.X) * progress), barMax.Y);
+        drawList.AddRectFilled(barMin, fillMax, ToColor(TranslateAccent));
+        drawList.PopClipRect();
+    }
+
+    private static uint ToColor(Vector4 color) => ImGui.ColorConvertFloat4ToU32(color);
 
     private bool DrawCollapseButton(ILocalization texts, bool collapsed, Vector2 size)
     {
