@@ -45,6 +45,8 @@ AiChatHelper/
 .github/workflows/build.yml     # CI build, packaging and releases
 .github/scripts/pluginmaster.py # Custom repository manifest generator
 repo.json                       # Plugin repository manifest served from main, updated by CI
+assets/plugin-icon.png          # Placeholder plugin installer icon (not bundled in the package)
+assets/plugin-icon-LICENSE.txt  # Attribution and license for the placeholder icon
 ```
 
 ## Building from source
@@ -76,6 +78,14 @@ For a development plugin, add `AiChatHelper/bin/x64/Debug/AiChatHelper.dll` to t
 
 The bundled Noto Sans font is copied to `Assets/` inside the package and loaded at runtime for all plugin windows. It covers Latin, Greek, Cyrillic and common punctuation, so Cyrillic input stays readable even though the game's default AXIS font does not reliably include Cyrillic glyphs. If the font file is missing, the plugin falls back to the default Dalamud font.
 
+The plugin installer icon is a placeholder at `assets/plugin-icon.png` (512x512 PNG) in the repository root, served to the Dalamud manifest through the `IconUrl` property in `AiChatHelper.csproj`:
+
+```text
+https://raw.githubusercontent.com/Koshacha/ai-chat-helper-english-for-dummies/main/assets/plugin-icon.png
+```
+
+`IconUrl` is manifest metadata only; the file is intentionally not copied into `latest.zip`. To replace the placeholder, overwrite `assets/plugin-icon.png` (keep the same path, or update `IconUrl` if you move it) and update `assets/plugin-icon-LICENSE.txt` with the new source and license. The current placeholder is based on the Lucide "languages" icon under the ISC License; see `assets/plugin-icon-LICENSE.txt` for attribution.
+
 ## CI and releases
 
 `.github/workflows/build.yml` builds, versions and publishes the plugin automatically:
@@ -101,3 +111,5 @@ Repository URLs:
 ## Third-party notices
 
 The bundled `AiChatHelper/Assets/NotoSans-Regular.ttf` font is licensed under the SIL Open Font License 1.1. The license text is included in `AiChatHelper/Assets/NotoSans-LICENSE.txt` and in the packaged plugin.
+
+The placeholder plugin icon `assets/plugin-icon.png` is based on the Lucide "languages" icon and is licensed under the ISC License. The attribution and license text are included in `assets/plugin-icon-LICENSE.txt`.
