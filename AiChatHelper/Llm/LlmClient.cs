@@ -129,13 +129,41 @@ public sealed class LlmClient : IDisposable
                 return AssistantResult.Answer(content.Trim());
             }
 
-            var parsed = ResponseParser.ParseTranslation(content);
+            var variantSpecs = request.TranslationVariants ?? Array.Empty<TranslationVariantSpec>();
+            var extraIds = variantSpecs
+                .Where(variant => !string.IsNullOrWhiteSpace(variant.Id))
+                .Select(variant => variant.Id)
+                .ToList();
+
+            var parsed = ResponseParser.ParseTranslation(content, extraIds);
             if (parsed.IsFallback && parsed.Natural is null)
             {
                 return AssistantResult.Failure(mode, texts.EmptyModelResponse);
             }
 
-            return AssistantResult.Translation(parsed.Natural, parsed.Short, parsed.IsFallback);
+            var variants = new List<TranslationVariantResult>
+            {
+                new(Configuration.NaturalVariantId, texts.NaturalLabel, parsed.Natural),
+            };
+
+            if (!parsed.IsFallback)
+            {
+                foreach (var spec in variantSpecs)
+                {
+                    string? text = null;
+                    if (!string.IsNullOrWhiteSpace(spec.Id))
+                    {
+                        parsed.ExtraVariants.TryGetValue(spec.Id, out text);
+                    }
+
+                    variants.Add(new TranslationVariantResult(
+                        spec.Id,
+                        spec.Label ?? string.Empty,
+                        text));
+                }
+            }
+
+            return AssistantResult.Translation(variants, parsed.IsFallback);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

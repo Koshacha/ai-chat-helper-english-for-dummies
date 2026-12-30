@@ -6,9 +6,23 @@ using Dalamud.Game.Text;
 
 namespace AiChatHelper;
 
+/// <summary>
+/// A user-configurable extra translation variant. <see cref="Id"/> is an internal stable JSON key
+/// that is generated automatically and never edited by the user; <see cref="Label"/> is the
+/// user-visible name and <see cref="Description"/> describes the desired translation type.
+/// </summary>
+public sealed class TranslationVariant
+{
+    public string Id { get; set; } = string.Empty;
+
+    public string Label { get; set; } = string.Empty;
+
+    public string Description { get; set; } = string.Empty;
+}
+
 public sealed class Configuration : IPluginConfiguration
 {
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 
     public const string DefaultEndpointPreset = "openai";
     public const string DefaultApiEndpoint = "https://openai.com";
@@ -16,6 +30,15 @@ public sealed class Configuration : IPluginConfiguration
     public const float DefaultTemperature = 0.4f;
     public const float MinTemperature = 0f;
     public const float MaxTemperature = 2f;
+
+    /// <summary>Maximum number of extra translation variants (in addition to Natural).</summary>
+    public const int MaxExtraVariants = 8;
+
+    /// <summary>Reserved JSON field name for the required main translation.</summary>
+    public const string NaturalVariantId = "natural";
+
+    public const string DefaultShortVariantId = "short";
+    public const string DefaultShortLabel = "Short";
 
     public int Version { get; set; } = CurrentVersion;
 
@@ -42,6 +65,13 @@ public sealed class Configuration : IPluginConfiguration
 
     public string AskSystemPrompt { get; set; } = DefaultPrompts.AskSystem;
 
+    /// <summary>
+    /// Extra translation variants in display/request order. Natural is always included implicitly
+    /// and is not stored here. A missing property in an older config keeps the initializer default
+    /// ("Short"); an explicit empty list is a deliberate Natural-only choice and stays empty.
+    /// </summary>
+    public List<TranslationVariant> TranslationVariants { get; set; } = CreateDefaultTranslationVariants();
+
     public HashSet<XivChatType> EnabledChatTypes { get; set; } = new(ChatChannels.DefaultEnabled);
 
     /// <summary>Whether the compact quick-translate mini bar is visible on screen.</summary>
@@ -56,14 +86,149 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Collapses the mini bar result one second after a variant is copied.</summary>
     public bool AutoHideResultAfterCopy { get; set; }
 
+    public static List<TranslationVariant> CreateDefaultTranslationVariants() =>
+        new()
+        {
+            new TranslationVariant
+            {
+                Id = DefaultShortVariantId,
+                Label = DefaultShortLabel,
+                Description = DefaultPrompts.DefaultShortDescription,
+            },
+        };
+
+    /// <summary>
+    /// Returns the effective extra variants that should be sent in prompts and rendered in
+    /// results: entries with a non-blank description, in configured order, capped at
+    /// <see cref="MaxExtraVariants"/>. Blank-description entries stay editable in settings but are
+    /// omitted from requests.
+    /// </summary>
+    public IReadOnlyList<TranslationVariantSpec> GetEffectiveTranslationVariants()
+    {
+        var result = new List<TranslationVariantSpec>();
+        if (TranslationVariants is null)
+        {
+            return result;
+        }
+
+        foreach (var variant in TranslationVariants)
+        {
+            if (result.Count >= MaxExtraVariants)
+            {
+                break;
+            }
+
+            if (variant is null || string.IsNullOrWhiteSpace(variant.Description))
+            {
+                continue;
+            }
+
+            var id = variant.Id?.Trim() ?? string.Empty;
+            if (id.Length == 0)
+            {
+                continue;
+            }
+
+            result.Add(new TranslationVariantSpec(id, variant.Label ?? string.Empty, variant.Description));
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Generates a new unique variant ID of the form <c>variant1</c>, <c>variant2</c>, ... that is
+    /// not reserved by the natural field and does not collide case-insensitively with any existing
+    /// ID. <paramref name="number"/> is the numeric suffix used for a default display name.
+    /// </summary>
+    public static string CreateUniqueVariantId(
+        IEnumerable<TranslationVariant?>? existing,
+        out int number)
+    {
+        var usedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { NaturalVariantId };
+        if (existing is not null)
+        {
+            foreach (var variant in existing)
+            {
+                var id = variant?.Id?.Trim();
+                if (!string.IsNullOrEmpty(id))
+                {
+                    usedIds.Add(id);
+                }
+            }
+        }
+
+        return CreateUniqueVariantId(usedIds, out number);
+    }
+
+    private static string CreateUniqueVariantId(HashSet<string> usedIds, out int number)
+    {
+        for (var n = 1; ; n++)
+        {
+            var candidate = $"variant{n}";
+            if (!usedIds.Contains(candidate))
+            {
+                number = n;
+                return candidate;
+            }
+        }
+    }
+
+    /// <summary>
+    /// True when <paramref name="id"/> is a valid ASCII identifier and is not the reserved
+    /// <c>natural</c> field name (compared case-insensitively).
+    /// </summary>
+    public static bool IsValidVariantId(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return false;
+        }
+
+        var trimmed = id.Trim();
+        if (trimmed.Equals(NaturalVariantId, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var first = trimmed[0];
+        if (!((first >= 'A' && first <= 'Z') || (first >= 'a' && first <= 'z') || first == '_'))
+        {
+            return false;
+        }
+
+        for (var i = 1; i < trimmed.Length; i++)
+        {
+            var c = trimmed[i];
+            if (!((c >= 'A' && c <= 'Z')
+                  || (c >= 'a' && c <= 'z')
+                  || (c >= '0' && c <= '9')
+                  || c == '_'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>
     /// Runtime null/range guards for values that may come back null or out of range after JSON
     /// deserialization. Intentionally does not overwrite user prompts or the enabled channel set
     /// when they are empty: an empty prompt is a valid runtime fallback and an empty channel set
-    /// is a deliberate user choice.
+    /// is a deliberate user choice. Migration of the old built-in translate prompt runs here too.
     /// </summary>
     public void Normalize()
     {
+        // Migrate the old built-in translate prompt, which hardcoded the natural/short output
+        // format. Truly customized prompts are left verbatim.
+        if (string.Equals(
+                TranslateSystemPrompt,
+                DefaultPrompts.LegacyTranslateSystem,
+                StringComparison.Ordinal))
+        {
+            TranslateSystemPrompt = DefaultPrompts.TranslateSystem;
+        }
+
         Version = CurrentVersion;
 
         if (!Enum.IsDefined(Language))
@@ -100,8 +265,70 @@ public sealed class Configuration : IPluginConfiguration
         TranslateSystemPrompt ??= DefaultPrompts.TranslateSystem;
         AskSystemPrompt ??= DefaultPrompts.AskSystem;
 
+        NormalizeTranslationVariants();
+
         // An empty set is a valid user choice, so only null falls back to defaults.
         EnabledChatTypes ??= new HashSet<XivChatType>(ChatChannels.DefaultEnabled);
+    }
+
+    private void NormalizeTranslationVariants()
+    {
+        if (TranslationVariants is null)
+        {
+            TranslationVariants = CreateDefaultTranslationVariants();
+            return;
+        }
+
+        // Keep at most the cap and drop null entries, preserving the order of the remaining ones.
+        var entries = new List<TranslationVariant>();
+        foreach (var variant in TranslationVariants)
+        {
+            if (variant is null)
+            {
+                continue;
+            }
+
+            if (entries.Count >= MaxExtraVariants)
+            {
+                break;
+            }
+
+            variant.Label ??= string.Empty;
+            variant.Description ??= string.Empty;
+            entries.Add(variant);
+        }
+
+        // First pass: preserve valid, unique IDs in their original order (first occurrence wins).
+        var usedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { NaturalVariantId };
+        var needsNewId = new bool[entries.Count];
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var candidate = entries[i].Id?.Trim();
+            if (IsValidVariantId(candidate) && usedIds.Add(candidate!))
+            {
+                entries[i].Id = candidate!;
+            }
+            else
+            {
+                needsNewId[i] = true;
+            }
+        }
+
+        // Second pass: assign fresh IDs to null/blank/invalid/duplicate/reserved entries, avoiding
+        // every ID preserved in the first pass.
+        for (var i = 0; i < entries.Count; i++)
+        {
+            if (!needsNewId[i])
+            {
+                continue;
+            }
+
+            var newId = CreateUniqueVariantId(usedIds, out _);
+            entries[i].Id = newId;
+            usedIds.Add(newId);
+        }
+
+        TranslationVariants = entries;
     }
 
     public void Save() => Plugin.PluginInterface.SavePluginConfig(this);

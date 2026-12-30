@@ -56,7 +56,7 @@ public interface ILocalization
 
     string NaturalLabel { get; }
 
-    string ShortSlangLabel { get; }
+    string VariantFallbackLabel { get; }
 
     string EmptyResponseLabel { get; }
 
@@ -97,8 +97,6 @@ public interface ILocalization
     string MiniBarCollapseTooltip { get; }
 
     string MiniBarExpandTooltip { get; }
-
-    string MiniBarShortLabel { get; }
 
     string MiniBarRawResponseLabel { get; }
 
@@ -159,6 +157,22 @@ public interface ILocalization
     string AskSystemPromptLabel { get; }
 
     string ResetToDefaultButton { get; }
+
+    string TranslationVariantsSection { get; }
+
+    string TranslationVariantsDescription { get; }
+
+    string TranslationVariantsLimitHint(int max);
+
+    string VariantNameLabel { get; }
+
+    string VariantDescriptionLabel { get; }
+
+    string AddVariantButton { get; }
+
+    string RemoveVariantButton { get; }
+
+    string VariantDefaultName(int number);
 
     string MiniBarSection { get; }
 

@@ -20,10 +20,13 @@ public sealed class ConfigWindow : Window, IDisposable
     private const int ModelMaxLength = 256;
     private const int CharacterFactsMaxLength = 4000;
     private const int PromptMaxLength = 16000;
+    private const int VariantNameMaxLength = 128;
+    private const int VariantDescriptionMaxLength = 1000;
 
     private const float TemperatureSliderWidth = 220f;
     private const float CharacterFactsHeight = 96f;
     private const float PromptEditorHeight = 150f;
+    private const float VariantDescriptionHeight = 72f;
 
     private static readonly Vector4 SectionHeaderColor = new(0.48f, 0.74f, 1.00f, 1f);
     private static readonly Vector4 ErrorColor = new(1.00f, 0.42f, 0.42f, 1f);
@@ -71,6 +74,7 @@ public sealed class ConfigWindow : Window, IDisposable
         DrawApiSettings(config, texts);
         DrawCharacterFacts(config, texts);
         DrawPrompts(config, texts);
+        DrawTranslationVariants(config, texts);
         DrawMiniBar(plugin, texts);
         DrawChatChannels(config, texts);
     }
@@ -265,6 +269,83 @@ public sealed class ConfigWindow : Window, IDisposable
         }
 
         ImGui.PopID();
+        ImGui.Spacing();
+    }
+
+    private static void DrawTranslationVariants(Configuration config, ILocalization texts)
+    {
+        DrawSectionHeader(texts.TranslationVariantsSection);
+        ImGui.TextWrapped(texts.TranslationVariantsDescription);
+        ImGui.Spacing();
+
+        // Normalize guarantees a non-null list, but be defensive if called before Normalize.
+        config.TranslationVariants ??= Configuration.CreateDefaultTranslationVariants();
+
+        TranslationVariant? removeTarget = null;
+        foreach (var variant in config.TranslationVariants)
+        {
+            if (variant is null)
+            {
+                continue;
+            }
+
+            // Stable per-variant ID scoped by the internal variant ID, so renaming the label does
+            // not reset ImGui widget state.
+            ImGui.PushID(variant.Id);
+
+            var label = variant.Label ?? string.Empty;
+            if (ImGui.InputText(texts.VariantNameLabel, ref label, VariantNameMaxLength))
+            {
+                variant.Label = label;
+                config.Save();
+            }
+
+            ImGui.Text(texts.VariantDescriptionLabel);
+            var description = variant.Description ?? string.Empty;
+            var height = VariantDescriptionHeight * ImGuiHelpers.GlobalScale;
+            if (ImGui.InputTextMultiline(
+                    "##VariantDescription",
+                    ref description,
+                    VariantDescriptionMaxLength,
+                    new Vector2(-1f, height)))
+            {
+                variant.Description = description;
+                config.Save();
+            }
+
+            if (ImGui.Button(texts.RemoveVariantButton))
+            {
+                // Defer removal until after the iteration finishes.
+                removeTarget = variant;
+            }
+
+            ImGui.PopID();
+            ImGui.Spacing();
+        }
+
+        if (removeTarget is not null)
+        {
+            config.TranslationVariants.Remove(removeTarget);
+            config.Save();
+        }
+
+        var canAdd = config.TranslationVariants.Count < Configuration.MaxExtraVariants;
+        ImGui.BeginDisabled(!canAdd);
+        if (ImGui.Button(texts.AddVariantButton) && canAdd)
+        {
+            var id = Configuration.CreateUniqueVariantId(config.TranslationVariants, out var number);
+            config.TranslationVariants.Add(new TranslationVariant
+            {
+                Id = id,
+                Label = texts.VariantDefaultName(number),
+                Description = string.Empty,
+            });
+            config.Save();
+        }
+
+        ImGui.EndDisabled();
+        ImGui.SameLine();
+        ImGui.TextDisabled(texts.TranslationVariantsLimitHint(Configuration.MaxExtraVariants));
         ImGui.Spacing();
     }
 

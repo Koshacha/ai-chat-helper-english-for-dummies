@@ -275,25 +275,54 @@ public sealed class MainWindow : Window, IDisposable
         {
             if (result.IsFallback)
             {
+                var fallbackText = result.Variants.Count > 0 ? result.Variants[0].Text : null;
                 DrawCopyableSection(
                     texts,
                     entry.Id,
                     texts.RawResponseJsonFallback,
                     ":fallback",
-                    result.Natural,
+                    fallbackText,
                     FallbackColor);
             }
             else
             {
-                DrawCopyableSection(texts, entry.Id, texts.NaturalLabel, ":natural", result.Natural, TranslateAccent);
-                ImGui.Separator();
-                DrawCopyableSection(texts, entry.Id, texts.ShortSlangLabel, ":short", result.Short, TranslateAccent);
+                for (var i = 0; i < result.Variants.Count; i++)
+                {
+                    var variant = result.Variants[i];
+                    if (i > 0)
+                    {
+                        ImGui.Separator();
+                    }
+
+                    DrawCopyableSection(
+                        texts,
+                        entry.Id,
+                        GetVariantLabel(variant, texts),
+                        $":{variant.Id}",
+                        variant.Text,
+                        TranslateAccent);
+                }
             }
         }
         else
         {
             DrawCopyableSection(texts, entry.Id, label: null, ":answer", result.Text, AskAccent);
         }
+    }
+
+    private static string GetVariantLabel(TranslationVariantResult variant, ILocalization texts)
+    {
+        if (!string.IsNullOrWhiteSpace(variant.Label))
+        {
+            return variant.Label;
+        }
+
+        return string.Equals(
+            variant.Id,
+            Configuration.NaturalVariantId,
+            StringComparison.OrdinalIgnoreCase)
+            ? texts.NaturalLabel
+            : texts.VariantFallbackLabel;
     }
 
     private void DrawCopyableSection(

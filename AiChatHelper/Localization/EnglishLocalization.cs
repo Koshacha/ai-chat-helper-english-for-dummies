@@ -37,7 +37,7 @@ public sealed class EnglishLocalization : ILocalization
     public string NoMessagesYet => "No messages yet.";
 
     public string EmptyHistoryDescription =>
-        "Translate gives you two English variants (Natural and Short / Slang) to copy into chat. " +
+        "Translate gives you Natural plus any extra English variants you configure to copy into chat. " +
         "Ask answers questions about your recent chat context.";
 
     public string EmptyHistoryFooter =>
@@ -59,7 +59,7 @@ public sealed class EnglishLocalization : ILocalization
 
     public string NaturalLabel => "Natural";
 
-    public string ShortSlangLabel => "Short / Slang";
+    public string VariantFallbackLabel => "Variant";
 
     public string EmptyResponseLabel => "(empty response)";
 
@@ -98,8 +98,6 @@ public sealed class EnglishLocalization : ILocalization
     public string MiniBarCollapseTooltip => "Collapse";
 
     public string MiniBarExpandTooltip => "Expand";
-
-    public string MiniBarShortLabel => "Short";
 
     public string MiniBarRawResponseLabel => "Raw response";
 
@@ -164,6 +162,25 @@ public sealed class EnglishLocalization : ILocalization
     public string AskSystemPromptLabel => "Ask System Prompt";
 
     public string ResetToDefaultButton => "Reset to Default";
+
+    public string TranslationVariantsSection => "Translation Variants";
+
+    public string TranslationVariantsDescription =>
+        "Natural is always included as the main translation. Each extra variant has a name shown in the " +
+        "results and a description of the desired translation type; all non-empty descriptions are " +
+        "appended to the translation system prompt's Output Format section.";
+
+    public string TranslationVariantsLimitHint(int max) => $"You can add up to {max} extra variants.";
+
+    public string VariantNameLabel => "Name";
+
+    public string VariantDescriptionLabel => "Description";
+
+    public string AddVariantButton => "Add Variant";
+
+    public string RemoveVariantButton => "Remove";
+
+    public string VariantDefaultName(int number) => $"Variant {number}";
 
     public string MiniBarSection => "Mini Bar";
 
