@@ -282,11 +282,12 @@ public sealed class MiniBarWindow : Window, IDisposable
 
         if (current.IsFallback)
         {
+            var fallbackText = current.Variants.Count > 0 ? current.Variants[0].Text : null;
             DrawResultBlock(
                 texts,
                 "fallback",
                 texts.MiniBarRawResponseLabel,
-                current.Natural,
+                fallbackText,
                 FallbackColor,
                 showCopy: true,
                 showClose: true,
@@ -295,33 +296,45 @@ public sealed class MiniBarWindow : Window, IDisposable
             return;
         }
 
-        var continueDrawing = DrawResultBlock(
-            texts,
-            "natural",
-            texts.NaturalLabel,
-            current.Natural,
-            TranslateAccent,
-            showCopy: true,
-            showClose: true,
-            textColor: null,
-            contentWidth);
-
-        if (!continueDrawing)
+        for (var i = 0; i < current.Variants.Count; i++)
         {
-            return;
+            var variant = current.Variants[i];
+            if (i > 0)
+            {
+                ImGui.Spacing();
+            }
+
+            var continueDrawing = DrawResultBlock(
+                texts,
+                variant.Id,
+                GetVariantLabel(variant, texts),
+                variant.Text,
+                TranslateAccent,
+                showCopy: true,
+                showClose: i == 0,
+                textColor: null,
+                contentWidth);
+
+            if (!continueDrawing)
+            {
+                return;
+            }
+        }
+    }
+
+    private static string GetVariantLabel(TranslationVariantResult variant, ILocalization texts)
+    {
+        if (!string.IsNullOrWhiteSpace(variant.Label))
+        {
+            return variant.Label;
         }
 
-        ImGui.Spacing();
-        DrawResultBlock(
-            texts,
-            "short",
-            texts.MiniBarShortLabel,
-            current.Short,
-            TranslateAccent,
-            showCopy: true,
-            showClose: false,
-            textColor: null,
-            contentWidth);
+        return string.Equals(
+            variant.Id,
+            Configuration.NaturalVariantId,
+            StringComparison.OrdinalIgnoreCase)
+            ? texts.NaturalLabel
+            : texts.VariantFallbackLabel;
     }
 
     /// <summary>

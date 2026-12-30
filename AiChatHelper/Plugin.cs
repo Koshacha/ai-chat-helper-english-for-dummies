@@ -108,12 +108,16 @@ public sealed class Plugin : IDalamudPlugin
         var basePrompt = mode == AssistantMode.Ask
             ? Configuration.AskSystemPrompt
             : Configuration.TranslateSystemPrompt;
+        var variantSnapshot = mode == AssistantMode.Translate
+            ? Configuration.GetEffectiveTranslationVariants()
+            : Array.Empty<TranslationVariantSpec>();
         var systemPrompt = PromptBuilder.BuildSystemPrompt(
             mode,
             basePrompt,
             Configuration.CharacterFacts,
             contextSnapshot,
-            ignoreContext);
+            ignoreContext,
+            variantSnapshot);
 
         var request = new LlmRequest(
             mode,
@@ -122,7 +126,8 @@ public sealed class Plugin : IDalamudPlugin
             Configuration.ModelName,
             Configuration.Temperature,
             systemPrompt,
-            userInput);
+            userInput,
+            variantSnapshot);
 
         return await llmClient.SendAsync(request, Localization, lifetimeCts.Token).ConfigureAwait(false);
     }

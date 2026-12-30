@@ -4,8 +4,8 @@ using System.Text.RegularExpressions;
 namespace AiChatHelper.Llm;
 
 /// <summary>
-/// Extracts the <c>natural</c>/<c>short</c> translation pair from raw model output, tolerating
-/// markdown code fences, surrounding prose and malformed JSON. Never throws.
+/// Extracts the natural translation and any requested extra variant fields from raw model output,
+/// tolerating markdown code fences, surrounding prose and malformed JSON. Never throws.
 /// </summary>
 public static class ResponseParser
 {
@@ -20,41 +20,83 @@ public static class ResponseParser
     /// <summary>
     /// Parses raw model content into translation variants.
     /// </summary>
+    /// <param name="rawContent">Raw assistant message content.</param>
+    /// <param name="extraVariantIds">
+    /// Requested extra variant field IDs. Keys in the JSON object are matched case-insensitively;
+    /// unknown keys are ignored and missing requested keys yield null text.
+    /// </param>
     /// <remarks>
-    /// Usable JSON with both <c>natural</c> and <c>short</c> non-blank strings yields a non-fallback
-    /// result. Usable JSON with only <c>natural</c> yields a fallback result carrying that value.
-    /// Anything else falls back to the cleaned raw content (code fences stripped and trimmed).
+    /// Usable JSON with a non-blank <c>natural</c> field yields a non-fallback result. Missing or
+    /// blank requested extra variants stay null in <see cref="ParsedTranslation.ExtraVariants"/>
+    /// without turning the whole response into fallback. Anything without usable JSON and a
+    /// non-blank <c>natural</c> field falls back to the cleaned raw content (code fences stripped
+    /// and trimmed).
     /// </remarks>
-    public static ParsedTranslation ParseTranslation(string? rawContent)
+    public static ParsedTranslation ParseTranslation(
+        string? rawContent,
+        IReadOnlyList<string>? extraVariantIds = null)
     {
+        var requestedIds = BuildRequestedIds(extraVariantIds);
+
         if (string.IsNullOrWhiteSpace(rawContent))
         {
-            return new ParsedTranslation(null, null, true);
+            return new ParsedTranslation(null, CreateExtras(requestedIds), true);
         }
 
-        ParsedTranslation? partial = null;
         foreach (var candidate in EnumerateJsonCandidates(rawContent))
         {
-            if (!TryParseObject(candidate, out var parsed) || parsed is null)
+            if (TryParseObject(candidate, requestedIds, out var parsed) && parsed is not null)
+            {
+                return parsed;
+            }
+        }
+
+        var fallback = StripSurroundingFence(rawContent);
+        return new ParsedTranslation(
+            fallback.Length == 0 ? null : fallback,
+            CreateExtras(requestedIds),
+            true);
+    }
+
+    private static List<string> BuildRequestedIds(IReadOnlyList<string>? extraVariantIds)
+    {
+        var requested = new List<string>();
+        if (extraVariantIds is null)
+        {
+            return requested;
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            Configuration.NaturalVariantId,
+        };
+
+        foreach (var id in extraVariantIds)
+        {
+            if (string.IsNullOrWhiteSpace(id))
             {
                 continue;
             }
 
-            if (!parsed.IsFallback)
+            var trimmed = id.Trim();
+            if (seen.Add(trimmed))
             {
-                return parsed;
+                requested.Add(trimmed);
             }
-
-            partial ??= parsed;
         }
 
-        if (partial is not null)
+        return requested;
+    }
+
+    private static Dictionary<string, string?> CreateExtras(IReadOnlyList<string> requestedIds)
+    {
+        var extras = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in requestedIds)
         {
-            return partial;
+            extras[id] = null;
         }
 
-        var fallback = StripSurroundingFence(rawContent);
-        return new ParsedTranslation(fallback.Length == 0 ? null : fallback, null, true);
+        return extras;
     }
 
     private static IEnumerable<string> EnumerateJsonCandidates(string rawContent)
@@ -86,7 +128,10 @@ public static class ResponseParser
         }
     }
 
-    private static bool TryParseObject(string candidate, out ParsedTranslation? result)
+    private static bool TryParseObject(
+        string candidate,
+        IReadOnlyList<string> requestedIds,
+        out ParsedTranslation? result)
     {
         result = null;
         if (string.IsNullOrWhiteSpace(candidate))
@@ -104,17 +149,27 @@ public static class ResponseParser
             }
 
             string? natural = null;
-            string? shortText = null;
+            var extras = CreateExtras(requestedIds);
+            var requestedLookup = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var id in requestedIds)
+            {
+                requestedLookup.TryAdd(id, id);
+            }
 
             foreach (var property in root.EnumerateObject())
             {
-                if (string.Equals(property.Name, "natural", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(
+                        property.Name,
+                        Configuration.NaturalVariantId,
+                        StringComparison.OrdinalIgnoreCase))
                 {
                     natural = TryGetNonBlankString(property.Value, out var value) ? value : null;
                 }
-                else if (string.Equals(property.Name, "short", StringComparison.OrdinalIgnoreCase))
+                else if (requestedLookup.TryGetValue(property.Name, out var canonicalId))
                 {
-                    shortText = TryGetNonBlankString(property.Value, out var value) ? value : null;
+                    extras[canonicalId] = TryGetNonBlankString(property.Value, out var value)
+                        ? value
+                        : null;
                 }
             }
 
@@ -123,9 +178,7 @@ public static class ResponseParser
                 return false;
             }
 
-            result = shortText is null
-                ? new ParsedTranslation(natural, null, true)
-                : new ParsedTranslation(natural, shortText, false);
+            result = new ParsedTranslation(natural, extras, false);
             return true;
         }
         catch (JsonException)

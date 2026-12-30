@@ -37,8 +37,8 @@ public sealed class RussianLocalization : ILocalization
     public string NoMessagesYet => "Сообщений пока нет.";
 
     public string EmptyHistoryDescription =>
-        "«Перевести» предлагает два английских варианта (естественный и короткий / со сленгом), которые можно " +
-        "скопировать в чат. «Спросить» отвечает на вопросы о недавнем контексте чата.";
+        "«Перевести» предлагает естественный перевод и любые дополнительные английские варианты, которые вы " +
+        "настроите, чтобы скопировать их в чат. «Спросить» отвечает на вопросы о недавнем контексте чата.";
 
     public string EmptyHistoryFooter =>
         "В чат ничего не отправляется автоматически. Скопируйте подходящий вариант и вставьте его сами.";
@@ -59,7 +59,7 @@ public sealed class RussianLocalization : ILocalization
 
     public string NaturalLabel => "Естественный";
 
-    public string ShortSlangLabel => "Короткий / сленг";
+    public string VariantFallbackLabel => "Вариант";
 
     public string EmptyResponseLabel => "(пустой ответ)";
 
@@ -98,8 +98,6 @@ public sealed class RussianLocalization : ILocalization
     public string MiniBarCollapseTooltip => "Свернуть";
 
     public string MiniBarExpandTooltip => "Развернуть";
-
-    public string MiniBarShortLabel => "Короткий";
 
     public string MiniBarRawResponseLabel => "Сырой ответ";
 
@@ -165,6 +163,26 @@ public sealed class RussianLocalization : ILocalization
     public string AskSystemPromptLabel => "Системный промпт вопросов";
 
     public string ResetToDefaultButton => "Сбросить по умолчанию";
+
+    public string TranslationVariantsSection => "Варианты перевода";
+
+    public string TranslationVariantsDescription =>
+        "Естественный перевод включается всегда. У каждого дополнительного варианта есть название, которое " +
+        "показывается в результатах, и описание нужного типа перевода; все непустые описания добавляются в " +
+        "раздел Output Format системного промпта перевода.";
+
+    public string TranslationVariantsLimitHint(int max) =>
+        $"Можно добавить не более {max} дополнительных вариантов.";
+
+    public string VariantNameLabel => "Название";
+
+    public string VariantDescriptionLabel => "Описание";
+
+    public string AddVariantButton => "Добавить вариант";
+
+    public string RemoveVariantButton => "Удалить";
+
+    public string VariantDefaultName(int number) => $"Вариант {number}";
 
     public string MiniBarSection => "Мини-панель";
 

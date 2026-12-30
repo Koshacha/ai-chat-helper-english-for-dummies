@@ -27,7 +27,7 @@
     <Punchline>Translate and ask about FFXIV chat with your own LLM.</Punchline>
     <Description>AI Chat Helper brings your own LLM (OpenAI, DeepSeek, Gemini, and other compatible endpoints) into FFXIV.
 
-Open the window with /tr, type a message and get two natural English versions to copy into chat, or switch to Ask mode to question the last 20 messages of your chat context. Recent chat and your character facts are sent along with each request to keep suggestions in character.
+Open the window with /tr, type a message and get natural English plus any extra translation variants you configure to copy into chat, or switch to Ask mode to question the last 20 messages of your chat context. Recent chat and your character facts are sent along with each request to keep suggestions in character.
 
 The plugin is a copy-only overlay: nothing is ever sent to chat on your behalf. Your API key stays on your machine, and the endpoint, model, prompts and tracked channels are configurable.</Description>
     <RepoUrl>https://github.com/Koshacha/ai-chat-helper-english-for-dummies</RepoUrl>

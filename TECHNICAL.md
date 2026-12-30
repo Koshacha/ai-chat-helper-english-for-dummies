@@ -11,6 +11,24 @@ The OpenAI preset keeps `https://openai.com` as its visible default endpoint. Wh
 
 The resolved address is always shown under the endpoint field in settings.
 
+## Translation variants
+
+- `Configuration.TranslationVariants` is a persisted `List<TranslationVariant>` (`Id`, `Label`, `Description`). Natural is not stored in the list and is always required; the list holds only extra variants. Its initializer creates one default entry with `Id = "short"`, `Label = "Short"`, and `DefaultPrompts.DefaultShortDescription`, so configs that lack the property get the default while an explicit `[]` (Natural only) stays empty after `Normalize()`.
+- `Configuration` is version `2`. `Normalize()` migrates an existing `TranslateSystemPrompt` that exactly equals `DefaultPrompts.LegacyTranslateSystem` (the old built-in prompt with the hardcoded natural/short output block) to the new base `DefaultPrompts.TranslateSystem`. Customized prompts are preserved verbatim.
+- `Normalize()` also sanitizes variant entries: it drops null entries, clamps the list to `Configuration.MaxExtraVariants` (8) while preserving order, null-coalesces labels/descriptions, and preserves valid unique IDs. Null/blank/reserved (`natural`, case-insensitive)/duplicate/invalid IDs get a fresh unique identifier produced by `Configuration.CreateUniqueVariantId` (`variant1`, `variant2`, ...), avoiding all IDs preserved in a first pass. User-visible labels and descriptions are stored and rendered verbatim; blank labels fall back to a localized generic label at render time.
+- Only entries with non-blank descriptions are effective (`GetEffectiveTranslationVariants()`), but blank-description entries remain in the editable settings list. Effective entries become immutable `TranslationVariantSpec` snapshots passed into both `PromptBuilder` and `LlmRequest`, so an in-flight request keeps the definitions/labels from when it was sent even if settings change meanwhile.
+- `DefaultPrompts` keeps the fixed `NaturalDescription` and `DefaultShortDescription` constants and `AskSystem` unchanged. `TranslateSystem` is now only the translation guidance; it contains no hardcoded output-format block.
+- `PromptBuilder.BuildSystemPrompt` appends a generated `## Output Format` block in Translate mode after the base prompt and before Character Facts / Recent Chat Context. The block lists exactly the JSON string fields (`natural` with the fixed description, then each effective extra variant ID with its user description), requires returning only valid JSON with those exact fields, caps each variant at 250 characters, forbids line breaks, requires escaping quotes/backslashes, includes a generated shape-only example, and explicitly overrides any earlier output-format instructions. With no extras, only `natural` is listed. Ask mode is unchanged.
+- `ConfigWindow` has a localized **Translation Variants** section after Prompts with a Name field, multiline Description, deferred Remove, and Add Variant disabled at the cap. Widgets are scoped by the stable internal variant ID so renaming a label does not change ImGui IDs; additions are saved immediately.
+
+## Response parsing and results
+
+- `ResponseParser.ParseTranslation(rawContent, extraVariantIds)` parses JSON objects case-insensitively. `natural` is required for a usable structured result; requested extra fields are matched by variant ID (case-insensitively), unknown keys are ignored, and missing/blank requested extras stay null without turning the result into a fallback.
+- If no usable JSON with a non-blank `natural` exists, cleaned raw content (code fences stripped and trimmed) becomes the fallback natural text and `IsFallback` is true, preserving the old raw-fallback UI section. Empty content and error handling are unchanged.
+- `AssistantResult.Variants` is an ordered `IReadOnlyList<TranslationVariantResult>` of `(Id, Label, Text)`: natural first with an ID of `natural` and the localized `NaturalLabel`, then the snapshotted configured extras in configured order with their snapshotted labels. `LlmClient` builds this list from the request snapshot and parser output.
+- `MainWindow` history cards and `MiniBarWindow` render `AssistantResult.Variants` dynamically instead of hardcoding Short. Labels come from the snapshotted variant label (with a localized fallback if blank), missing text renders the localized empty-response label, copy keys are based on variant IDs, the first Mini Bar block keeps the close button, and the fallback/Ask/error paths, Mini Bar collapse, result timer, auto-hide, and localization are unchanged.
+- The old fixed Short localization entries were removed; the localized empty-history hint no longer claims there are exactly two variants.
+
 ## Localization
 
 - `Configuration.Language` is a persisted `UiLanguage` enum (`English` or `Russian`, default `English`). `Configuration.Normalize()` resets unknown values to English.
@@ -42,7 +60,7 @@ When `MiniBarWindow.DrainCompletions()` publishes a completion, it records `resu
 AiChatHelper/
   AiChatHelper.csproj
   Plugin.cs                     # Services, commands, chat hook, composition root
-  Configuration.cs              # Saved settings and defaults (including UI language, MiniBarCollapsed)
+  Configuration.cs              # Saved settings, defaults, prompt migration and translation variant normalization
   Assets/                       # Bundled Noto Sans font and its license
   Chat/
     ChatChannels.cs             # Supported channels, labels and defaults
@@ -56,14 +74,15 @@ AiChatHelper/
   Llm/
     ApiEndpointPresets.cs       # OpenAI, DeepSeek, Gemini, OpenRouter, Custom
     EndpointResolver.cs         # Base URL -> /chat/completions resolution
-    DefaultPrompts.cs           # Built-in Translate and Ask prompts
-    PromptBuilder.cs            # Character Facts + Recent Chat Context blocks
-    ResponseParser.cs           # Strict JSON parsing with fallback
-    LlmClient.cs                # Stateless async HttpClient client
+    DefaultPrompts.cs           # Built-in prompts, variant descriptions and legacy Translate prompt for migration
+    PromptBuilder.cs            # Generated Translate Output Format + Character Facts + Recent Chat Context blocks
+    Models.cs                   # Request, variant spec/result and AssistantResult models
+    ResponseParser.cs           # Case-insensitive dynamic JSON parsing with fallback
+    LlmClient.cs                # Stateless async HttpClient client and dynamic variant result mapping
   Windows/
     MainWindow.cs               # History, context controls, input, copy feedback
     MiniBarWindow.cs            # Compact Translate-only HUD mini bar (collapsible via Configuration.MiniBarCollapsed)
-    ConfigWindow.cs             # Language, API, facts, prompts, mini bar options, channels
+    ConfigWindow.cs             # Language, API, facts, prompts, translation variants, mini bar options, channels
     LanguageFlagSelector.cs     # Reusable draw-list UK/Russian flag buttons
 .github/workflows/build.yml     # CI build, packaging and releases
 .github/scripts/pluginmaster.py # Custom repository manifest generator
