@@ -31,6 +31,11 @@ public sealed class Configuration : IPluginConfiguration
     public const float MinTemperature = 0f;
     public const float MaxTemperature = 2f;
 
+    public const float DefaultMiniBarFocusedOpacity = 1f;
+    public const float DefaultMiniBarUnfocusedOpacity = 1f;
+    public const float MinMiniBarOpacity = 0f;
+    public const float MaxMiniBarOpacity = 1f;
+
     /// <summary>Maximum number of extra translation variants (in addition to Natural).</summary>
     public const int MaxExtraVariants = 8;
 
@@ -86,11 +91,24 @@ public sealed class Configuration : IPluginConfiguration
     /// </summary>
     public bool AutoCollapseMiniBarInCutscene { get; set; }
 
+    /// <summary>Mini bar background opacity (0..1) while the bar is focused.</summary>
+    public float MiniBarFocusedOpacity { get; set; } = DefaultMiniBarFocusedOpacity;
+
+    /// <summary>Mini bar background opacity (0..1) while the bar is unfocused.</summary>
+    public float MiniBarUnfocusedOpacity { get; set; } = DefaultMiniBarUnfocusedOpacity;
+
     /// <summary>Prevents the mini bar from being dragged when enabled.</summary>
     public bool LockMiniBarPosition { get; set; }
 
     /// <summary>Collapses the mini bar result one second after a variant is copied.</summary>
     public bool AutoHideResultAfterCopy { get; set; }
+
+    /// <summary>
+    /// Clamps a mini bar opacity to <see cref="MinMiniBarOpacity"/>..<see cref="MaxMiniBarOpacity"/>
+    /// and falls back for NaN.
+    /// </summary>
+    public static float NormalizeMiniBarOpacity(float value, float fallback) =>
+        float.IsNaN(value) ? fallback : Math.Clamp(value, MinMiniBarOpacity, MaxMiniBarOpacity);
 
     public static List<TranslationVariant> CreateDefaultTranslationVariants() =>
         new()
@@ -264,6 +282,13 @@ public sealed class Configuration : IPluginConfiguration
         Temperature = float.IsNaN(Temperature)
             ? DefaultTemperature
             : Math.Clamp(Temperature, MinTemperature, MaxTemperature);
+
+        MiniBarFocusedOpacity = NormalizeMiniBarOpacity(
+            MiniBarFocusedOpacity,
+            DefaultMiniBarFocusedOpacity);
+        MiniBarUnfocusedOpacity = NormalizeMiniBarOpacity(
+            MiniBarUnfocusedOpacity,
+            DefaultMiniBarUnfocusedOpacity);
 
         CharacterFacts = CharacterFacts?.Trim() ?? string.Empty;
 
