@@ -146,11 +146,20 @@ public sealed class MiniBarWindow : Window, IDisposable
                 }
             }
 
-            DrawInputRow(texts);
+            if (DrawInputRow(texts))
+            {
+                UpdateDragState();
+                return;
+            }
         }
         else
         {
-            DrawInputRow(texts);
+            if (DrawInputRow(texts))
+            {
+                UpdateDragState();
+                return;
+            }
+
             if (result is not null)
             {
                 DrawSeparator();
@@ -191,11 +200,6 @@ public sealed class MiniBarWindow : Window, IDisposable
             return;
         }
 
-        if (isDragging && !ImGui.IsMouseDown(ImGuiMouseButton.Left))
-        {
-            isDragging = false;
-        }
-
         if (plugin.Configuration.LockMiniBarPosition)
         {
             isDragging = false;
@@ -223,13 +227,22 @@ public sealed class MiniBarWindow : Window, IDisposable
             // Preserve the dragged rectangle and derive the new anchor corner from it.
             SetAnchorFromRect(topLeft, desiredSize, viewport);
             ImGui.SetNextWindowPos(GetAnchorPosition(viewport), ImGuiCond.Always, GetPivot());
+
+            // Consume the release-frame mouse delta before ending the drag so fast
+            // flicks and releases still land on the final cursor position.
+            if (!ImGui.IsMouseDown(ImGuiMouseButton.Left))
+            {
+                isDragging = false;
+            }
+
             return;
         }
 
         var pivot = GetPivot();
-        var anchoredTopLeft = ClampToViewport(GetAnchorPosition(viewport) - (desiredSize * pivot), desiredSize, viewport);
-        SetAnchorFromRect(anchoredTopLeft, desiredSize, viewport);
-        ImGui.SetNextWindowPos(GetAnchorPosition(viewport), ImGuiCond.Always, pivot);
+        var targetAnchor = GetAnchorPosition(viewport);
+        var anchoredTopLeft = ClampToViewport(targetAnchor - (desiredSize * pivot), desiredSize, viewport);
+        var clampedAnchor = anchoredTopLeft + (desiredSize * pivot);
+        ImGui.SetNextWindowPos(clampedAnchor, ImGuiCond.Always, pivot);
     }
 
     private Vector2 MeasureWindowSize(ILocalization texts)
@@ -248,24 +261,22 @@ public sealed class MiniBarWindow : Window, IDisposable
 
         var contentWidth = GetContentWidth();
         var spacingY = style.ItemSpacing.Y;
-        var measuredWidth = contentWidth;
         var contentHeight = frameHeight;
         if (result is not null)
         {
-            var resultSize = MeasureResult(texts, contentWidth, frameHeight, spacingY);
-            measuredWidth = MathF.Max(measuredWidth, resultSize.Width);
-            contentHeight += (spacingY * 2f) + GetSeparatorThickness() + resultSize.Height;
+            var resultHeight = MeasureResult(texts, contentWidth, frameHeight, spacingY);
+            contentHeight += (spacingY * 2f) + GetSeparatorThickness() + resultHeight;
         }
 
         // Quantize content so window padding and anchor edges stay pixel-consistent as height changes.
-        var quantizedWidth = MathF.Ceiling(measuredWidth);
+        var quantizedWidth = MathF.Ceiling(contentWidth);
         var quantizedHeight = MathF.Ceiling(contentHeight);
         return new Vector2(
             MathF.Ceiling(quantizedWidth + (padding.X * 2f)),
             MathF.Ceiling(quantizedHeight + (padding.Y * 2f)));
     }
 
-    private (float Height, float Width) MeasureResult(
+    private float MeasureResult(
         ILocalization texts,
         float contentWidth,
         float frameHeight,
@@ -275,7 +286,6 @@ public sealed class MiniBarWindow : Window, IDisposable
         if (current.IsError)
         {
             return MeasureResultBlock(
-                texts.ErrorLabel,
                 current.Error ?? texts.UnknownError,
                 contentWidth,
                 frameHeight,
@@ -286,7 +296,6 @@ public sealed class MiniBarWindow : Window, IDisposable
         {
             var fallbackText = current.Variants.Count > 0 ? current.Variants[0].Text : null;
             return MeasureResultBlock(
-                texts.MiniBarRawResponseLabel,
                 fallbackText,
                 contentWidth,
                 frameHeight,
@@ -294,30 +303,21 @@ public sealed class MiniBarWindow : Window, IDisposable
         }
 
         var height = 0f;
-        var width = contentWidth;
         for (var i = 0; i < current.Variants.Count; i++)
         {
             var variant = current.Variants[i];
-            var block = MeasureResultBlock(
-                GetVariantLabel(variant, texts),
-                variant.Text,
-                contentWidth,
-                frameHeight,
-                spacingY);
             if (i > 0)
             {
                 height += spacingY * 2f;
             }
 
-            height += block.Height;
-            width = MathF.Max(width, block.Width);
+            height += MeasureResultBlock(variant.Text, contentWidth, frameHeight, spacingY);
         }
 
-        return (height, width);
+        return height;
     }
 
-    private static (float Height, float Width) MeasureResultBlock(
-        string label,
+    private static float MeasureResultBlock(
         string? text,
         float contentWidth,
         float frameHeight,
@@ -327,9 +327,7 @@ public sealed class MiniBarWindow : Window, IDisposable
         var textHeight = hasText
             ? ImGui.CalcTextSize(text!, false, contentWidth).Y
             : ImGui.GetTextLineHeight();
-        var labelWidth = ImGui.CalcTextSize(label).X;
-        var height = frameHeight + (spacingY * 0.5f) + textHeight;
-        return (height, MathF.Max(contentWidth, labelWidth));
+        return frameHeight + (spacingY * 0.5f) + textHeight;
     }
 
     private static float GetContentWidth()
@@ -468,7 +466,7 @@ public sealed class MiniBarWindow : Window, IDisposable
         }
     }
 
-    private void DrawInputRow(ILocalization texts)
+    private bool DrawInputRow(ILocalization texts)
     {
         var scale = ImGuiHelpers.GlobalScale;
         var inputWidth = InputWidth * scale;
@@ -478,7 +476,7 @@ public sealed class MiniBarWindow : Window, IDisposable
         {
             if (DrawCollapseButton(texts, collapsed: false, buttonSize))
             {
-                return;
+                return true;
             }
 
             ImGui.SameLine();
@@ -503,16 +501,19 @@ public sealed class MiniBarWindow : Window, IDisposable
             isBusy ? texts.MiniBarTranslatingTooltip : texts.MiniBarTranslateTooltip,
             disabled: !canSend);
 
+        var collapseClicked = false;
         if (buttonOnRight)
         {
             ImGui.SameLine();
-            DrawCollapseButton(texts, collapsed: false, buttonSize);
+            collapseClicked = DrawCollapseButton(texts, collapsed: false, buttonSize);
         }
 
         if (canSend && (enterPressed || buttonClicked))
         {
             Submit();
         }
+
+        return collapseClicked;
     }
 
     private static void DrawSeparator()
@@ -688,8 +689,24 @@ public sealed class MiniBarWindow : Window, IDisposable
 
         // Center the label vertically against the action buttons on the same compact row.
         var labelOffsetY = MathF.Max((actionSize - ImGui.GetTextLineHeight()) * 0.5f, 0f);
+        var actionsWidth = 0f;
+        if (showClose)
+        {
+            actionsWidth += actionSize + style.ItemSpacing.X;
+        }
+
+        if (showCopy && hasText)
+        {
+            actionsWidth += actionSize + style.ItemSpacing.X;
+        }
+
+        var labelMaxWidth = MathF.Max(0f, contentWidth - actionsWidth);
         ImGui.SetCursorPos(new Vector2(startX, lineY + labelOffsetY));
+        var labelClipMin = ImGui.GetCursorScreenPos();
+        var labelClipMax = new Vector2(labelClipMin.X + labelMaxWidth, labelClipMin.Y + ImGui.GetTextLineHeight());
+        ImGui.PushClipRect(labelClipMin, labelClipMax, true);
         ImGui.TextColored(in labelColor, label);
+        ImGui.PopClipRect();
 
         var right = startX + contentWidth;
         if (showClose)
@@ -721,6 +738,7 @@ public sealed class MiniBarWindow : Window, IDisposable
         if (closeClicked)
         {
             ClearResult();
+            ImGui.SetCursorPos(new Vector2(startX, lineY + actionSize + style.ItemSpacing.Y));
             return false;
         }
 
