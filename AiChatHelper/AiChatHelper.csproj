@@ -33,6 +33,8 @@ The plugin is a copy-only overlay: nothing is ever sent to chat on your behalf. 
     <RepoUrl>https://github.com/Koshacha/ai-chat-helper-english-for-dummies</RepoUrl>
     <Tags>chat;translation;llm;openai;deepseek;gemini;assistant</Tags>
     <CategoryTags>utility</CategoryTags>
+    <!-- Placeholder icon stored at the repository root; see assets/plugin-icon-LICENSE.txt. -->
+    <IconUrl>https://raw.githubusercontent.com/Koshacha/ai-chat-helper-english-for-dummies/main/assets/plugin-icon.png</IconUrl>
   </PropertyGroup>
 
   <ItemGroup>
