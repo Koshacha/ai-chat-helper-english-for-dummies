@@ -49,6 +49,7 @@ public sealed class MiniBarWindow : Window, IDisposable
     private long copiedUntil;
     private long? hideResultAt;
     private long? resultExpiresAt;
+    private bool autoCollapsed;
     private volatile bool disposed;
 
     public MiniBarWindow(Plugin plugin)
@@ -87,7 +88,7 @@ public sealed class MiniBarWindow : Window, IDisposable
         MaybeAutoHideResult();
         MaybeExpireResult();
 
-        if (plugin.Configuration.MiniBarCollapsed)
+        if (IsCollapsed)
         {
             var buttonSize = new Vector2(ImGui.GetFrameHeight(), ImGui.GetFrameHeight());
             DrawCollapseButton(texts, collapsed: true, buttonSize);
@@ -101,10 +102,23 @@ public sealed class MiniBarWindow : Window, IDisposable
 
     internal void RefreshTitle(ILocalization texts) => WindowName = BuildWindowTitle(texts.MiniBarWindowTitle);
 
+    /// <summary>
+    /// Effective collapsed state: the persisted manual choice OR the transient cutscene auto-collapse.
+    /// </summary>
+    internal bool IsCollapsed => plugin.Configuration.MiniBarCollapsed || autoCollapsed;
+
+    internal bool IsAutoCollapsed => autoCollapsed;
+
+    /// <summary>
+    /// Sets the transient cutscene auto-collapse without touching the saved manual preference.
+    /// </summary>
+    internal void SetAutoCollapsed(bool value) => autoCollapsed = value;
+
     private static string BuildWindowTitle(string title) => title + WindowClassId;
 
     public void Dispose()
     {
+        autoCollapsed = false;
         disposed = true;
     }
 
@@ -502,8 +516,12 @@ public sealed class MiniBarWindow : Window, IDisposable
 
         if (clicked)
         {
-            plugin.Configuration.MiniBarCollapsed = !collapsed;
+            // A manual toggle always wins over any transient cutscene auto-collapse and is persisted.
+            var wasCollapsed = IsCollapsed;
+            autoCollapsed = false;
+            plugin.Configuration.MiniBarCollapsed = !wasCollapsed;
             plugin.Configuration.Save();
+            plugin.NotifyMiniBarManualToggle();
         }
 
         return clicked;
