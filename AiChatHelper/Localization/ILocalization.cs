@@ -188,6 +188,12 @@ public interface ILocalization
 
     string AutoCollapseMiniBarInCutsceneHint { get; }
 
+    string MiniBarFocusedOpacityLabel { get; }
+
+    string MiniBarUnfocusedOpacityLabel { get; }
+
+    string MiniBarOpacityHint { get; }
+
     string MiniBarDragHint { get; }
 
     string ChatChannelsSection { get; }

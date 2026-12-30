@@ -201,6 +201,14 @@ public sealed class EnglishLocalization : ILocalization
         "button and expands again when the cutscene ends. Clicking the arrow during a cutscene overrides " +
         "this for that cutscene.";
 
+    public string MiniBarFocusedOpacityLabel => "Background opacity (focused)";
+
+    public string MiniBarUnfocusedOpacityLabel => "Background opacity (unfocused)";
+
+    public string MiniBarOpacityHint =>
+        "Controls only the Mini Bar background; text, input, icons and buttons stay fully opaque. " +
+        "The focused value applies while the bar is active, the unfocused value otherwise.";
+
     public string MiniBarDragHint =>
         "Drag the mini bar by any empty area to move it. Its position is saved automatically.";
 

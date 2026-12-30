@@ -68,6 +68,7 @@ public sealed class MiniBarWindow : Window, IDisposable
     {
         // Refresh the flags from settings so locking or unlocking the position applies immediately.
         Flags = BuildFlags();
+        ApplyBackgroundOpacity();
         RefreshTitle(plugin.Localization);
     }
 
@@ -79,6 +80,7 @@ public sealed class MiniBarWindow : Window, IDisposable
         }
 
         Flags = BuildFlags();
+        ApplyBackgroundOpacity();
         var texts = plugin.Localization;
         RefreshTitle(texts);
 
@@ -124,6 +126,24 @@ public sealed class MiniBarWindow : Window, IDisposable
 
     private ImGuiWindowFlags BuildFlags() =>
         BaseFlags | (plugin.Configuration.LockMiniBarPosition ? ImGuiWindowFlags.NoMove : 0);
+
+    /// <summary>
+    /// Applies the focused or unfocused background opacity every frame so focus changes, setting
+    /// changes, collapse and cutscene auto-collapse all take effect live. Only the window background
+    /// alpha is affected; text, input and controls keep their own colors.
+    /// </summary>
+    private void ApplyBackgroundOpacity()
+    {
+        var config = plugin.Configuration;
+        var opacity = IsFocused
+            ? Configuration.NormalizeMiniBarOpacity(
+                config.MiniBarFocusedOpacity,
+                Configuration.DefaultMiniBarFocusedOpacity)
+            : Configuration.NormalizeMiniBarOpacity(
+                config.MiniBarUnfocusedOpacity,
+                Configuration.DefaultMiniBarUnfocusedOpacity);
+        BgAlpha = opacity;
+    }
 
     private void DrainCompletions()
     {

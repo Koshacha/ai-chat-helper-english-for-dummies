@@ -24,6 +24,7 @@ public sealed class ConfigWindow : Window, IDisposable
     private const int VariantDescriptionMaxLength = 1000;
 
     private const float TemperatureSliderWidth = 220f;
+    private const float MiniBarOpacitySliderWidth = 220f;
     private const float CharacterFactsHeight = 96f;
     private const float PromptEditorHeight = 150f;
     private const float VariantDescriptionHeight = 72f;
@@ -383,6 +384,38 @@ public sealed class ConfigWindow : Window, IDisposable
         }
 
         DrawHintText(texts.AutoCollapseMiniBarInCutsceneHint);
+
+        var focusedOpacity = config.MiniBarFocusedOpacity * 100f;
+        ImGui.SetNextItemWidth(MiniBarOpacitySliderWidth * ImGuiHelpers.GlobalScale);
+        if (ImGui.SliderFloat(
+                texts.MiniBarFocusedOpacityLabel,
+                ref focusedOpacity,
+                Configuration.MinMiniBarOpacity * 100f,
+                Configuration.MaxMiniBarOpacity * 100f,
+                "%.0f%%"))
+        {
+            config.MiniBarFocusedOpacity = Configuration.NormalizeMiniBarOpacity(
+                focusedOpacity / 100f,
+                Configuration.DefaultMiniBarFocusedOpacity);
+            config.Save();
+        }
+
+        var unfocusedOpacity = config.MiniBarUnfocusedOpacity * 100f;
+        ImGui.SetNextItemWidth(MiniBarOpacitySliderWidth * ImGuiHelpers.GlobalScale);
+        if (ImGui.SliderFloat(
+                texts.MiniBarUnfocusedOpacityLabel,
+                ref unfocusedOpacity,
+                Configuration.MinMiniBarOpacity * 100f,
+                Configuration.MaxMiniBarOpacity * 100f,
+                "%.0f%%"))
+        {
+            config.MiniBarUnfocusedOpacity = Configuration.NormalizeMiniBarOpacity(
+                unfocusedOpacity / 100f,
+                Configuration.DefaultMiniBarUnfocusedOpacity);
+            config.Save();
+        }
+
+        DrawHintText(texts.MiniBarOpacityHint);
         ImGui.TextDisabled(texts.MiniBarDragHint);
         ImGui.Spacing();
     }

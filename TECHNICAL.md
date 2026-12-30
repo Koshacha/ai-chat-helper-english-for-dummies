@@ -41,6 +41,12 @@ The resolved address is always shown under the endpoint field in settings.
 
 `Configuration.ShowMiniBar` stores the user's preference, while `MiniBarWindow.IsOpen` is the effective visibility. `Plugin.OnDraw` (subscribed to `UiBuilder.Draw` before `WindowSystem.Draw`) calls `UpdateCutsceneState()` and `UpdateWindowVisibility()` every UI frame, setting `MiniBarWindow.IsOpen` to `ShowMiniBar && IsInGameWorld` unless a cutscene is active with auto-collapse disabled. `IsInGameWorld` requires `IClientState.IsLoggedIn` and neither `ConditionFlag.BetweenAreas` nor `BetweenAreas51`, so the bar is hidden on menus, character selection, loading/zoning screens, and when logged out without modifying the saved preference. `SetMiniBarVisible` only updates and saves the preference and refreshes effective visibility, so enabling the bar outside the world shows it as soon as the player enters it.
 
+## Mini Bar opacity
+
+- `Configuration.MiniBarFocusedOpacity` and `Configuration.MiniBarUnfocusedOpacity` are persisted floats in `Configuration.MinMiniBarOpacity`..`Configuration.MaxMiniBarOpacity` (0..1), both defaulting to `1.0`. `Normalize()` clamps out-of-range values and resets NaN to the corresponding default.
+- The Mini Bar settings section exposes both values as percentage sliders (0..100%) that save immediately, plus a hint clarifying that only the background changes while text, input, icons and buttons stay fully opaque.
+- `MiniBarWindow.ApplyBackgroundOpacity()` runs from `Update()` and `Draw()` each frame and sets Dalamud's `Window.BgAlpha` from the focused or unfocused value based on `IsFocused`, so focus, setting, collapse and cutscene auto-collapse changes apply live in both expanded and collapsed states without reopening the window.
+
 ## Mini Bar cutscene auto-collapse
 
 - `Configuration.AutoCollapseMiniBarInCutscene` is a persisted bool defaulting to `false`, shown as a localized checkbox and hint in the Mini Bar settings section.
