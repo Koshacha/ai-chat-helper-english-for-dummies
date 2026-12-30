@@ -3,7 +3,7 @@
     "Author": "Koshacha",
     "Name": "AI Chat Helper",
     "InternalName": "AiChatHelper",
-    "AssemblyVersion": "1.0.0.22",
+    "AssemblyVersion": "1.0.0.23",
     "Description": "AI Chat Helper brings your own LLM (OpenAI, DeepSeek, Gemini, and other compatible endpoints) into FFXIV.\r\n\r\nOpen the window with /tr, type a message and get natural English plus any extra translation variants you configure to copy into chat, or switch to Ask mode to question the last 20 messages of your chat context. Recent chat and your character facts are sent along with each request to keep suggestions in character.\r\n\r\nThe plugin is a copy-only overlay: nothing is ever sent to chat on your behalf. Your API key stays on your machine, and the endpoint, model, prompts and tracked channels are configurable.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/Koshacha/ai-chat-helper-english-for-dummies",
@@ -27,14 +27,14 @@
     "IconUrl": "https://raw.githubusercontent.com/Koshacha/ai-chat-helper-english-for-dummies/main/assets/plugin-icon.png",
     "Punchline": "Translate and ask about FFXIV chat with your own LLM.",
     "AcceptsFeedback": true,
-    "DownloadLinkInstall": "https://github.com/Koshacha/ai-chat-helper-english-for-dummies/releases/download/v1.0.0.22/latest.zip",
-    "DownloadLinkTesting": "https://github.com/Koshacha/ai-chat-helper-english-for-dummies/releases/download/v1.0.0.22/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/Koshacha/ai-chat-helper-english-for-dummies/releases/download/v1.0.0.22/latest.zip",
-    "TestingAssemblyVersion": "1.0.0.22",
+    "DownloadLinkInstall": "https://github.com/Koshacha/ai-chat-helper-english-for-dummies/releases/download/v1.0.0.23/latest.zip",
+    "DownloadLinkTesting": "https://github.com/Koshacha/ai-chat-helper-english-for-dummies/releases/download/v1.0.0.23/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/Koshacha/ai-chat-helper-english-for-dummies/releases/download/v1.0.0.23/latest.zip",
+    "TestingAssemblyVersion": "1.0.0.23",
     "TestingDalamudApiLevel": 15,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "DownloadCount": 7,
-    "LastUpdate": 1798653469
+    "DownloadCount": 9,
+    "LastUpdate": 1798671310
   }
 ]
