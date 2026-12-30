@@ -4,6 +4,7 @@ using AiChatHelper.Llm;
 using AiChatHelper.Localization;
 using AiChatHelper.Windows;
 using Dalamud.Game.Chat;
+using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.Command;
 using Dalamud.Interface;
 using Dalamud.Interface.ManagedFontAtlas;
@@ -27,6 +28,10 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IChatGui ChatGui { get; private set; } = null!;
 
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
+
+    [PluginService] internal static IClientState ClientState { get; private set; } = null!;
+
+    [PluginService] internal static ICondition Condition { get; private set; } = null!;
 
     public Configuration Configuration { get; init; }
 
@@ -83,8 +88,10 @@ public sealed class Plugin : IDalamudPlugin
         CommandManager.AddHandler(MiniCommand, miniCommandInfo);
         CommandManager.AddHandler(ConfigCommand, configCommandInfo);
 
+        UpdateMiniBarVisibility();
+
         ChatGui.ChatMessage += OnChatMessage;
-        PluginInterface.UiBuilder.Draw += WindowSystem.Draw;
+        PluginInterface.UiBuilder.Draw += OnDraw;
         PluginInterface.UiBuilder.OpenConfigUi += ToggleConfigUi;
         PluginInterface.UiBuilder.OpenMainUi += ToggleMainUi;
 
@@ -180,14 +187,38 @@ public sealed class Plugin : IDalamudPlugin
 
     internal void SetMiniBarVisible(bool visible)
     {
-        if (Configuration.ShowMiniBar == visible && miniBarWindow.IsOpen == visible)
+        if (Configuration.ShowMiniBar != visible)
         {
-            return;
+            Configuration.ShowMiniBar = visible;
+            Configuration.Save();
         }
 
-        Configuration.ShowMiniBar = visible;
-        miniBarWindow.IsOpen = visible;
-        Configuration.Save();
+        UpdateMiniBarVisibility();
+    }
+
+    /// <summary>
+    /// True while the player is an in-world character and not on a loading/zoning screen.
+    /// Kept separate from Mini Bar preference so later features (such as cutscene handling) can
+    /// extend this check without touching saved settings.
+    /// </summary>
+    private static bool IsInGameWorld =>
+        ClientState.IsLoggedIn
+        && !Condition[ConditionFlag.BetweenAreas]
+        && !Condition[ConditionFlag.BetweenAreas51];
+
+    private void OnDraw()
+    {
+        UpdateMiniBarVisibility();
+        WindowSystem.Draw();
+    }
+
+    private void UpdateMiniBarVisibility()
+    {
+        var shouldBeOpen = Configuration.ShowMiniBar && IsInGameWorld;
+        if (miniBarWindow.IsOpen != shouldBeOpen)
+        {
+            miniBarWindow.IsOpen = shouldBeOpen;
+        }
     }
 
     public void Dispose()
@@ -196,7 +227,7 @@ public sealed class Plugin : IDalamudPlugin
         Configuration.Save();
 
         ChatGui.ChatMessage -= OnChatMessage;
-        PluginInterface.UiBuilder.Draw -= WindowSystem.Draw;
+        PluginInterface.UiBuilder.Draw -= OnDraw;
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUi;
         PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUi;
 

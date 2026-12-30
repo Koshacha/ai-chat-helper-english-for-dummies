@@ -15,7 +15,7 @@ Type a message and get two English versions to copy into chat, or switch to Ask 
 - **API presets:** OpenAI, DeepSeek, Google Gemini, OpenRouter, and Custom. Choosing a preset fills the endpoint and its default model; both fields stay editable.
 - **Flexible prompts:** both system prompts can be edited and reset to their defaults.
 - **In-memory history:** requests and answer cards live only until the plugin is reloaded; nothing is written to disk.
-- **Mini Bar:** a compact, draggable quick-translate HUD widget for duties. It stays collapsed to a single input row until a response arrives, then shows Natural and Short variants with copy buttons. An arrow button on the left collapses it to just that button and expands it again. Visibility, collapsed state, position lock, and optional auto-hide after copying are saved in settings.
+- **Mini Bar:** a compact, draggable quick-translate HUD widget for duties. It is shown only while you are in the game world and is hidden on menus, character selection, and loading/zoning screens; your visibility preference persists across these transitions. It stays collapsed to a single input row until a response arrives, then shows Natural and Short variants with copy buttons. An arrow button on the left collapses it to just that button and expands it again. Visibility, collapsed state, position lock, and optional auto-hide after copying are saved in settings.
 - **English and Russian UI:** choose the interface language with UK and Russian flag buttons at the top of settings. The switch applies immediately, without reloading the plugin. The default is English; built-in AI prompts stay in English, and AI replies or API-returned error details are not translated. A bundled Noto Sans font makes Cyrillic text readable in the plugin windows.
 
 ## Commands
@@ -60,7 +60,7 @@ See [TECHNICAL.md](TECHNICAL.md#building-from-source).
 
 ### Mini Bar
 
-Open the Mini Bar with `/trmini`, `/tr bar`, or the **Mini Bar** button in the main window header. It is a compact floating widget that can stay on screen during dungeons and raids without opening the main window:
+Open the Mini Bar with `/trmini`, `/tr bar`, or the **Mini Bar** button in the main window header. It is a compact floating widget that can stay on screen during dungeons and raids without opening the main window. The Mini Bar is only visible while you are in the game world; enabling it from a menu or during loading saves the preference and shows it automatically once you enter the world:
 
 1. Click the **Quick translate...** field, type a message (Cyrillic is supported), and press `Enter` or the sparkles button.
 2. While the request runs, the button is disabled and shows a spinner. The result area stays hidden until a response arrives.
@@ -68,7 +68,7 @@ Open the Mini Bar with `/trmini`, `/tr bar`, or the **Mini Bar** button in the m
 4. Use the `×` button in the result header to clear the result and collapse the bar back to one row.
 5. Click the arrow button on the left to collapse the Mini Bar to just that button, and click it again to expand. Input, results, copy state, and in-flight requests are kept while collapsed.
 
-The Mini Bar uses Translate mode only and automatically includes Character Facts and the current chat context. Drag it by any empty area to move it; its position is saved automatically. Visibility and manual collapsed state are restored on the next login.
+The Mini Bar uses Translate mode only and automatically includes Character Facts and the current chat context. Drag it by any empty area to move it; its position is saved automatically. Your visibility preference and manual collapsed state are restored on the next login, and the bar appears automatically whenever you enter the game world with the preference enabled.
 
 ## Configuration
 
@@ -106,7 +106,7 @@ Facts are reference data appended to the system prompt; they are not sent as a s
 
 The **Mini Bar** section in settings contains:
 
-- **Show Mini Bar** — same saved visibility toggle as `/trmini` and the main window button.
+- **Show Mini Bar** — same saved visibility preference as `/trmini` and the main window button. While outside the game world the bar stays hidden without changing this preference.
 - **Lock Mini Bar position** — prevents accidental dragging in combat.
 - The manual collapsed/expanded state is toggled by the arrow button on the Mini Bar itself and is saved automatically.
 - **Auto-hide result after Copy** — collapses the result one second after copying a variant.
