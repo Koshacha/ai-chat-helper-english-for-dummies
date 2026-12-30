@@ -25,11 +25,14 @@ public sealed class MiniBarWindow : Window, IDisposable
     private const float InputWidth = 260f;
     private const float ResultBarThickness = 2f;
 
+    // Movement is implemented by the custom anchored drag logic, so ImGui's built-in
+    // window dragging must stay disabled to avoid double movement.
     private const ImGuiWindowFlags BaseFlags =
         ImGuiWindowFlags.NoTitleBar
         | ImGuiWindowFlags.AlwaysAutoResize
         | ImGuiWindowFlags.NoScrollbar
-        | ImGuiWindowFlags.NoCollapse;
+        | ImGuiWindowFlags.NoCollapse
+        | ImGuiWindowFlags.NoMove;
 
     private static readonly Vector4 TranslateAccent = new(0.45f, 0.74f, 1.00f, 1f);
     private static readonly Vector4 ErrorColor = new(1.00f, 0.42f, 0.42f, 1f);
@@ -396,7 +399,7 @@ public sealed class MiniBarWindow : Window, IDisposable
         }
 
         if (ImGui.IsMouseClicked(ImGuiMouseButton.Left)
-            && ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem)
+            && ImGui.IsWindowHovered()
             && !ImGui.IsAnyItemHovered()
             && !ImGui.IsAnyItemActive())
         {
@@ -411,8 +414,7 @@ public sealed class MiniBarWindow : Window, IDisposable
         disposed = true;
     }
 
-    private ImGuiWindowFlags BuildFlags() =>
-        BaseFlags | (plugin.Configuration.LockMiniBarPosition ? ImGuiWindowFlags.NoMove : 0);
+    private ImGuiWindowFlags BuildFlags() => BaseFlags;
 
     private void DrainCompletions()
     {
