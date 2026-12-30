@@ -184,6 +184,10 @@ public interface ILocalization
 
     string AutoHideResultAfterCopyLabel { get; }
 
+    string AutoCollapseMiniBarInCutsceneLabel { get; }
+
+    string AutoCollapseMiniBarInCutsceneHint { get; }
+
     string MiniBarDragHint { get; }
 
     string ChatChannelsSection { get; }

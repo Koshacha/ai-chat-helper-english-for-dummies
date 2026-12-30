@@ -15,7 +15,7 @@ Type a message and get a natural English translation plus any extra translation 
 - **API presets:** OpenAI, DeepSeek, Google Gemini, OpenRouter, and Custom. Choosing a preset fills the endpoint and its default model; both fields stay editable.
 - **Flexible prompts:** both system prompts can be edited and reset to their defaults. The Translate output format (Natural plus your configured extra variants) is generated and appended automatically to the Translate prompt.
 - **In-memory history:** requests and answer cards live only until the plugin is reloaded; nothing is written to disk.
-- **Mini Bar:** a compact, draggable quick-translate HUD widget for duties. It is shown only while you are in the game world and is hidden on menus, character selection, and loading/zoning screens; your visibility preference persists across these transitions. It stays collapsed to a single input row until a response arrives, then shows Natural and your configured extra variants with copy buttons. An arrow button on the left collapses it to just that button and expands it again. Visibility, collapsed state, position lock, and optional auto-hide after copying are saved in settings.
+- **Mini Bar:** a compact, draggable quick-translate HUD widget for duties. It is shown only while you are in the game world and is hidden on menus, character selection, and loading/zoning screens; your visibility preference persists across these transitions. It stays collapsed to a single input row until a response arrives, then shows Natural and your configured extra variants with copy buttons. An arrow button on the left collapses it to just that button and expands it again. Visibility, collapsed state, position lock, and optional auto-hide after copying are saved in settings. An optional setting also collapses the Mini Bar to its arrow button after a cutscene has been running for about 2 seconds and expands it again when the cutscene ends.
 - **English and Russian UI:** choose the interface language with UK and Russian flag buttons at the top of settings. The switch applies immediately, without reloading the plugin. The default is English; built-in AI prompts stay in English, and AI replies or API-returned error details are not translated. A bundled Noto Sans font makes Cyrillic text readable in the plugin windows.
 
 ## Commands
@@ -68,7 +68,7 @@ Open the Mini Bar with `/trmini`, `/tr bar`, or the **Mini Bar** button in the m
 4. Use the `×` button in the result header to clear the result and collapse the bar back to one row.
 5. Click the arrow button on the left to collapse the Mini Bar to just that button, and click it again to expand. Input, results, copy state, and in-flight requests are kept while collapsed; the result expiry timer keeps running while collapsed, and the bar is shown again on expand if the result is still live.
 
-The Mini Bar uses Translate mode only and automatically includes Character Facts and the current chat context. Drag it by any empty area to move it; its position is saved automatically. Your visibility preference and manual collapsed state are restored on the next login, and the bar appears automatically whenever you enter the game world with the preference enabled.
+The Mini Bar uses Translate mode only and automatically includes Character Facts and the current chat context. Drag it by any empty area to move it; its position is saved automatically. Your visibility preference and manual collapsed state are restored on the next login, and the bar appears automatically whenever you enter the game world with the preference enabled. During cutscenes the main window and settings are hidden, while the Mini Bar is hidden too unless **Auto-collapse Mini Bar during cutscenes** is enabled; when it is enabled, the bar stays visible for the first 2 seconds of a cutscene and then collapses to its arrow button, expanding again when the cutscene ends (clicking the arrow manually during the cutscene overrides this for that cutscene).
 
 ## Configuration
 
@@ -122,6 +122,7 @@ The **Mini Bar** section in settings contains:
 - **Lock Mini Bar position** — prevents accidental dragging in combat.
 - The manual collapsed/expanded state is toggled by the arrow button on the Mini Bar itself and is saved automatically.
 - **Auto-hide result after Copy** — collapses the result one second after copying a variant.
+- **Auto-collapse Mini Bar during cutscenes** — off by default. Once a cutscene has been continuously active for about 2 seconds, the Mini Bar temporarily collapses to its arrow button and expands again when the cutscene ends. Auto-collapse is transient and does not change the saved manual collapsed state; if the bar was manually collapsed before the cutscene it stays collapsed afterward, and clicking the arrow during a cutscene overrides auto-collapse for that cutscene.
 
 ### Chat channels
 

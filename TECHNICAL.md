@@ -39,7 +39,14 @@ The resolved address is always shown under the endpoint field in settings.
 
 ## Mini Bar visibility
 
-`Configuration.ShowMiniBar` stores the user's preference, while `MiniBarWindow.IsOpen` is the effective visibility. `Plugin.OnDraw` (subscribed to `UiBuilder.Draw` before `WindowSystem.Draw`) calls `UpdateMiniBarVisibility()` every UI frame, setting `IsOpen` to `ShowMiniBar && IsInGameWorld`. `IsInGameWorld` requires `IClientState.IsLoggedIn` and neither `ConditionFlag.BetweenAreas` nor `BetweenAreas51`, so the bar is hidden on menus, character selection, loading/zoning screens, and when logged out without modifying the saved preference. `SetMiniBarVisible` only updates and saves the preference and refreshes effective visibility, so enabling the bar outside the world shows it as soon as the player enters it. The in-world check is isolated so cutscene-based hiding can be added later.
+`Configuration.ShowMiniBar` stores the user's preference, while `MiniBarWindow.IsOpen` is the effective visibility. `Plugin.OnDraw` (subscribed to `UiBuilder.Draw` before `WindowSystem.Draw`) calls `UpdateCutsceneState()` and `UpdateWindowVisibility()` every UI frame, setting `MiniBarWindow.IsOpen` to `ShowMiniBar && IsInGameWorld` unless a cutscene is active with auto-collapse disabled. `IsInGameWorld` requires `IClientState.IsLoggedIn` and neither `ConditionFlag.BetweenAreas` nor `BetweenAreas51`, so the bar is hidden on menus, character selection, loading/zoning screens, and when logged out without modifying the saved preference. `SetMiniBarVisible` only updates and saves the preference and refreshes effective visibility, so enabling the bar outside the world shows it as soon as the player enters it.
+
+## Mini Bar cutscene auto-collapse
+
+- `Configuration.AutoCollapseMiniBarInCutscene` is a persisted bool defaulting to `false`, shown as a localized checkbox and hint in the Mini Bar settings section.
+- To let the Mini Bar's arrow stay visible during a cutscene when this option is enabled, `Plugin` sets `PluginInterface.UiBuilder.DisableCutsceneUiHide = true` and resets it to `false` on `Dispose`. Because Dalamud's automatic cutscene hiding is then off, `Plugin` manually hides `MainWindow` and `ConfigWindow` during cutscenes, remembering whether each was open (and applying any command toggles during the cutscene to that remembered state) and restoring them when the cutscene ends. The Mini Bar is hidden during cutscenes when the option is disabled, matching the old auto-hide behavior.
+- Cutscene state is tracked only while `IsInGameWorld`, using `UiBuilder.CutsceneActive` and the `WatchingCutscene`/`WatchingCutscene78` condition flags. The start time uses `Environment.TickCount64`; auto-collapse triggers only after `CutsceneAutoCollapseDelayMilliseconds` (2000 ms) of continuous cutscene time, once per cutscene. The timer and one-shot/suppression flags reset when the cutscene ends or the player leaves the world, and all transient fields are reset on plugin dispose.
+- `MiniBarWindow` keeps a transient `autoCollapsed` flag that is OR'd with `Configuration.MiniBarCollapsed` for the effective collapsed state; it is never saved. If the bar was manually collapsed before the cutscene, it remains collapsed at the end. If it was expanded when auto-collapse triggered, it auto-expands when the cutscene ends. A manual arrow click clears `autoCollapsed`, saves the manual preference as usual, and suppresses further auto-collapse for the current cutscene. Toggling the setting off immediately clears `autoCollapsed`. Input/result state is untouched, and the 15-second result timer continues while auto-collapsed.
 
 ## Mini Bar result lifetime
 
@@ -81,7 +88,7 @@ AiChatHelper/
     LlmClient.cs                # Stateless async HttpClient client and dynamic variant result mapping
   Windows/
     MainWindow.cs               # History, context controls, input, copy feedback
-    MiniBarWindow.cs            # Compact Translate-only HUD mini bar (collapsible via Configuration.MiniBarCollapsed)
+    MiniBarWindow.cs            # Compact Translate-only HUD mini bar (manual collapse plus transient cutscene auto-collapse)
     ConfigWindow.cs             # Language, API, facts, prompts, translation variants, mini bar options, channels
     LanguageFlagSelector.cs     # Reusable draw-list UK/Russian flag buttons
 .github/workflows/build.yml     # CI build, packaging and releases

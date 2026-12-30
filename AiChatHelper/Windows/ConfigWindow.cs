@@ -376,6 +376,13 @@ public sealed class ConfigWindow : Window, IDisposable
             config.Save();
         }
 
+        var autoCollapse = config.AutoCollapseMiniBarInCutscene;
+        if (ImGui.Checkbox(texts.AutoCollapseMiniBarInCutsceneLabel, ref autoCollapse))
+        {
+            plugin.SetAutoCollapseMiniBarInCutscene(autoCollapse);
+        }
+
+        DrawHintText(texts.AutoCollapseMiniBarInCutsceneHint);
         ImGui.TextDisabled(texts.MiniBarDragHint);
         ImGui.Spacing();
     }

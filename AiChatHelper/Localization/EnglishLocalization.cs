@@ -194,6 +194,13 @@ public sealed class EnglishLocalization : ILocalization
 
     public string AutoHideResultAfterCopyLabel => "Auto-hide result after Copy";
 
+    public string AutoCollapseMiniBarInCutsceneLabel => "Auto-collapse Mini Bar during cutscenes";
+
+    public string AutoCollapseMiniBarInCutsceneHint =>
+        "After a cutscene has been running for about 2 seconds, the Mini Bar collapses to its arrow " +
+        "button and expands again when the cutscene ends. Clicking the arrow during a cutscene overrides " +
+        "this for that cutscene.";
+
     public string MiniBarDragHint =>
         "Drag the mini bar by any empty area to move it. Its position is saved automatically.";
 

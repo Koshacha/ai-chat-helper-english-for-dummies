@@ -20,6 +20,7 @@ public sealed class Plugin : IDalamudPlugin
     private const string MainCommand = "/tr";
     private const string MiniCommand = "/trmini";
     private const string ConfigCommand = "/trconfig";
+    private const long CutsceneAutoCollapseDelayMilliseconds = 2000;
 
     [PluginService] internal static IDalamudPluginInterface PluginInterface { get; private set; } = null!;
 
@@ -55,6 +56,14 @@ public sealed class Plugin : IDalamudPlugin
     private readonly IFontHandle uiFont;
     private readonly CancellationTokenSource lifetimeCts = new();
 
+    // Transient cutscene state. None of this is persisted.
+    private bool cutsceneActive;
+    private long cutsceneStartedAt;
+    private bool cutsceneAutoCollapseTriggered;
+    private bool cutsceneAutoCollapseSuppressed;
+    private bool mainWindowWasOpenBeforeCutscene;
+    private bool configWindowWasOpenBeforeCutscene;
+
     public Plugin()
     {
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
@@ -88,7 +97,10 @@ public sealed class Plugin : IDalamudPlugin
         CommandManager.AddHandler(MiniCommand, miniCommandInfo);
         CommandManager.AddHandler(ConfigCommand, configCommandInfo);
 
-        UpdateMiniBarVisibility();
+        // We manage cutscene hiding ourselves so the Mini Bar's arrow can stay visible when enabled.
+        PluginInterface.UiBuilder.DisableCutsceneUiHide = true;
+
+        UpdateWindowVisibility(IsInGameWorld);
 
         ChatGui.ChatMessage += OnChatMessage;
         PluginInterface.UiBuilder.Draw += OnDraw;
@@ -184,9 +196,31 @@ public sealed class Plugin : IDalamudPlugin
         miniBarWindow.RefreshTitle(texts);
     }
 
-    internal void ToggleConfigUi() => configWindow.Toggle();
+    internal void ToggleConfigUi()
+    {
+        if (cutsceneActive)
+        {
+            // Keep the window hidden during the cutscene; remember the user's latest intent.
+            configWindowWasOpenBeforeCutscene = !configWindowWasOpenBeforeCutscene;
+            configWindow.IsOpen = false;
+            return;
+        }
 
-    internal void ToggleMainUi() => mainWindow.Toggle();
+        configWindow.Toggle();
+    }
+
+    internal void ToggleMainUi()
+    {
+        if (cutsceneActive)
+        {
+            // Keep the window hidden during the cutscene; remember the user's latest intent.
+            mainWindowWasOpenBeforeCutscene = !mainWindowWasOpenBeforeCutscene;
+            mainWindow.IsOpen = false;
+            return;
+        }
+
+        mainWindow.Toggle();
+    }
 
     internal void ToggleMiniBar() => SetMiniBarVisible(!Configuration.ShowMiniBar);
 
@@ -198,7 +232,33 @@ public sealed class Plugin : IDalamudPlugin
             Configuration.Save();
         }
 
-        UpdateMiniBarVisibility();
+        UpdateWindowVisibility(IsInGameWorld);
+    }
+
+    internal void SetAutoCollapseMiniBarInCutscene(bool enabled)
+    {
+        if (Configuration.AutoCollapseMiniBarInCutscene != enabled)
+        {
+            Configuration.AutoCollapseMiniBarInCutscene = enabled;
+            Configuration.Save();
+        }
+
+        if (!enabled)
+        {
+            // Turning the option off clears the transient state immediately.
+            miniBarWindow.SetAutoCollapsed(false);
+        }
+
+        UpdateWindowVisibility(IsInGameWorld);
+    }
+
+    internal void NotifyMiniBarManualToggle()
+    {
+        if (cutsceneActive)
+        {
+            // A manual arrow click wins for the rest of this cutscene.
+            cutsceneAutoCollapseSuppressed = true;
+        }
     }
 
     /// <summary>
@@ -211,18 +271,109 @@ public sealed class Plugin : IDalamudPlugin
         && !Condition[ConditionFlag.BetweenAreas]
         && !Condition[ConditionFlag.BetweenAreas51];
 
+    private static bool IsCutscenePlaying =>
+        PluginInterface.UiBuilder.CutsceneActive
+        || Condition[ConditionFlag.WatchingCutscene]
+        || Condition[ConditionFlag.WatchingCutscene78];
+
     private void OnDraw()
     {
-        UpdateMiniBarVisibility();
+        var inGameWorld = IsInGameWorld;
+        UpdateCutsceneState(inGameWorld);
+        UpdateWindowVisibility(inGameWorld);
         WindowSystem.Draw();
     }
 
-    private void UpdateMiniBarVisibility()
+    /// <summary>
+    /// Tracks cutscenes while in the game world, debounces the one-shot auto-collapse by two
+    /// seconds, and restores transient state when the cutscene ends or the player leaves the world.
+    /// </summary>
+    private void UpdateCutsceneState(bool inGameWorld)
     {
-        var shouldBeOpen = Configuration.ShowMiniBar && IsInGameWorld;
-        if (miniBarWindow.IsOpen != shouldBeOpen)
+        var now = Environment.TickCount64;
+        var isCutscene = inGameWorld && IsCutscenePlaying;
+
+        if (isCutscene)
         {
-            miniBarWindow.IsOpen = shouldBeOpen;
+            if (!cutsceneActive)
+            {
+                cutsceneActive = true;
+                cutsceneStartedAt = now;
+                cutsceneAutoCollapseTriggered = false;
+                cutsceneAutoCollapseSuppressed = false;
+
+                mainWindowWasOpenBeforeCutscene = mainWindow.IsOpen;
+                configWindowWasOpenBeforeCutscene = configWindow.IsOpen;
+            }
+
+            if (!Configuration.AutoCollapseMiniBarInCutscene && miniBarWindow.IsAutoCollapsed)
+            {
+                miniBarWindow.SetAutoCollapsed(false);
+            }
+
+            if (Configuration.AutoCollapseMiniBarInCutscene
+                && !cutsceneAutoCollapseTriggered
+                && !cutsceneAutoCollapseSuppressed
+                && now - cutsceneStartedAt >= CutsceneAutoCollapseDelayMilliseconds)
+            {
+                miniBarWindow.SetAutoCollapsed(true);
+                cutsceneAutoCollapseTriggered = true;
+            }
+
+            return;
+        }
+
+        if (cutsceneActive)
+        {
+            EndCutscene();
+        }
+        else if (miniBarWindow.IsAutoCollapsed)
+        {
+            // Transient state must never outlive a cutscene or the in-world session.
+            miniBarWindow.SetAutoCollapsed(false);
+        }
+    }
+
+    private void EndCutscene()
+    {
+        cutsceneActive = false;
+        cutsceneStartedAt = 0;
+        cutsceneAutoCollapseTriggered = false;
+        cutsceneAutoCollapseSuppressed = false;
+        miniBarWindow.SetAutoCollapsed(false);
+
+        mainWindow.IsOpen = mainWindowWasOpenBeforeCutscene;
+        configWindow.IsOpen = configWindowWasOpenBeforeCutscene;
+        mainWindowWasOpenBeforeCutscene = false;
+        configWindowWasOpenBeforeCutscene = false;
+    }
+
+    private void ResetTransientCutsceneState()
+    {
+        miniBarWindow.SetAutoCollapsed(false);
+        cutsceneActive = false;
+        cutsceneStartedAt = 0;
+        cutsceneAutoCollapseTriggered = false;
+        cutsceneAutoCollapseSuppressed = false;
+        mainWindowWasOpenBeforeCutscene = false;
+        configWindowWasOpenBeforeCutscene = false;
+    }
+
+    private void UpdateWindowVisibility(bool inGameWorld)
+    {
+        if (cutsceneActive)
+        {
+            // Dalamud's cutscene hiding is disabled so the Mini Bar arrow can remain visible, so
+            // MainWindow and ConfigWindow are hidden here to keep the previous behavior.
+            mainWindow.IsOpen = false;
+            configWindow.IsOpen = false;
+        }
+
+        var miniBarCutsceneHidden = cutsceneActive && !Configuration.AutoCollapseMiniBarInCutscene;
+        var shouldShowMiniBar = Configuration.ShowMiniBar && inGameWorld && !miniBarCutsceneHidden;
+        if (miniBarWindow.IsOpen != shouldShowMiniBar)
+        {
+            miniBarWindow.IsOpen = shouldShowMiniBar;
         }
     }
 
@@ -230,6 +381,9 @@ public sealed class Plugin : IDalamudPlugin
     {
         lifetimeCts.Cancel();
         Configuration.Save();
+
+        ResetTransientCutsceneState();
+        PluginInterface.UiBuilder.DisableCutsceneUiHide = false;
 
         ChatGui.ChatMessage -= OnChatMessage;
         PluginInterface.UiBuilder.Draw -= OnDraw;

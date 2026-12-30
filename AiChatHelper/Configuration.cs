@@ -80,6 +80,12 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Collapses the mini bar to just its expand/collapse arrow button.</summary>
     public bool MiniBarCollapsed { get; set; }
 
+    /// <summary>
+    /// Automatically collapses the mini bar to its arrow button after a cutscene has been active for
+    /// two seconds, and restores it when the cutscene ends. Defaults to off for existing configs.
+    /// </summary>
+    public bool AutoCollapseMiniBarInCutscene { get; set; }
+
     /// <summary>Prevents the mini bar from being dragged when enabled.</summary>
     public bool LockMiniBarPosition { get; set; }
 

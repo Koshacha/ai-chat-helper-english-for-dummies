@@ -196,6 +196,13 @@ public sealed class RussianLocalization : ILocalization
 
     public string AutoHideResultAfterCopyLabel => "Скрывать результат после копирования";
 
+    public string AutoCollapseMiniBarInCutsceneLabel => "Сворачивать мини-панель во время катсцен";
+
+    public string AutoCollapseMiniBarInCutsceneHint =>
+        "Если катсцена длится около 2 секунд, мини-панель сворачивается до кнопки-стрелки и снова " +
+        "разворачивается после её окончания. Нажатие на стрелку во время катсцены отменяет это для " +
+        "текущей катсцены.";
+
     public string MiniBarDragHint =>
         "Перетаскивайте мини-панель за любое пустое место. Её положение сохраняется автоматически.";
 
