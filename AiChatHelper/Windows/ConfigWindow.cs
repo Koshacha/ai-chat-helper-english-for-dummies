@@ -1,6 +1,7 @@
 using System.Numerics;
 using AiChatHelper.Chat;
 using AiChatHelper.Llm;
+using AiChatHelper.Localization;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Windowing;
@@ -12,7 +13,7 @@ namespace AiChatHelper.Windows;
 /// </summary>
 public sealed class ConfigWindow : Window, IDisposable
 {
-    private const string WindowTitle = "AI Chat Helper Settings###AiChatHelperConfig";
+    private const string WindowClassId = "###AiChatHelperConfig";
 
     private const int UrlMaxLength = 512;
     private const int ApiKeyMaxLength = 512;
@@ -24,9 +25,6 @@ public sealed class ConfigWindow : Window, IDisposable
     private const float CharacterFactsHeight = 96f;
     private const float PromptEditorHeight = 150f;
 
-    private const string CharacterFactsExample =
-        "Name: Y'shtola, Race: Miqo'te, Gender: Female, Tone: polite but sarcastic, Main job: White Mage";
-
     private static readonly Vector4 SectionHeaderColor = new(0.48f, 0.74f, 1.00f, 1f);
     private static readonly Vector4 ErrorColor = new(1.00f, 0.42f, 0.42f, 1f);
     private static readonly Vector4 HintColor = new(0.66f, 0.68f, 0.72f, 1f);
@@ -35,7 +33,7 @@ public sealed class ConfigWindow : Window, IDisposable
     private volatile bool disposed;
 
     public ConfigWindow(Plugin plugin)
-        : base(WindowTitle)
+        : base(BuildWindowTitle(plugin.Localization.ConfigWindowTitle))
     {
         this.plugin = plugin;
 
@@ -55,35 +53,62 @@ public sealed class ConfigWindow : Window, IDisposable
             return;
         }
 
+        var texts = plugin.Localization;
+        RefreshTitle(texts);
+
         // The bundled font covers Cyrillic, so custom prompts and facts may contain Russian text.
         using var fontScope = plugin.UiFont.Push();
         var config = plugin.Configuration;
 
-        ImGui.TextDisabled("Settings are saved automatically. The API key is stored locally in plain text.");
+        ImGui.TextDisabled(texts.SettingsSavedNote);
 
-        DrawApiSettings(config);
-        DrawCharacterFacts(config);
-        DrawPrompts(config);
-        DrawMiniBar(plugin);
-        DrawChatChannels(config);
+        DrawLanguage(config, texts);
+
+        // The language may have changed in DrawLanguage; refresh the rest of the window right away.
+        texts = plugin.Localization;
+        RefreshTitle(texts);
+
+        DrawApiSettings(config, texts);
+        DrawCharacterFacts(config, texts);
+        DrawPrompts(config, texts);
+        DrawMiniBar(plugin, texts);
+        DrawChatChannels(config, texts);
     }
+
+    internal void RefreshTitle(ILocalization texts) => WindowName = BuildWindowTitle(texts.ConfigWindowTitle);
+
+    private static string BuildWindowTitle(string title) => title + WindowClassId;
 
     public void Dispose()
     {
         disposed = true;
     }
 
-    private static void DrawApiSettings(Configuration config)
+    private void DrawLanguage(Configuration config, ILocalization texts)
     {
-        DrawSectionHeader("API Settings");
+        DrawSectionHeader(texts.LanguageSection);
+        ImGui.Text(texts.InterfaceLanguageLabel);
+        LanguageFlagSelector.Draw(texts, config.Language, plugin.SetLanguage);
+        ImGui.SameLine();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextDisabled(
+            config.Language == UiLanguage.Russian ? texts.RussianLanguageName : texts.EnglishLanguageName);
+        ImGui.TextDisabled(texts.LanguageChangeHint);
+        ImGui.Spacing();
+    }
+
+    private static void DrawApiSettings(Configuration config, ILocalization texts)
+    {
+        DrawSectionHeader(texts.ApiSettingsSection);
 
         var selectedPreset = ApiEndpointPresets.FindById(config.EndpointPreset);
-        if (ImGui.BeginCombo("API Preset", selectedPreset.Label))
+        if (ImGui.BeginCombo(texts.ApiPresetLabel, GetPresetLabel(selectedPreset, texts)))
         {
             foreach (var preset in ApiEndpointPresets.All)
             {
                 var isSelected = preset.Id == selectedPreset.Id;
-                if (ImGui.Selectable($"{preset.Label}##EndpointPreset_{preset.Id}", isSelected))
+                var presetLabel = GetPresetLabel(preset, texts);
+                if (ImGui.Selectable($"{presetLabel}##EndpointPreset_{preset.Id}", isSelected))
                 {
                     config.EndpointPreset = preset.Id;
                     if (preset.Id != ApiEndpointPresets.CustomId)
@@ -104,38 +129,38 @@ public sealed class ConfigWindow : Window, IDisposable
             ImGui.EndCombo();
         }
 
-        ImGui.TextDisabled("Presets fill the endpoint and default model. Both fields remain editable.");
+        ImGui.TextDisabled(texts.ApiPresetHint);
         ImGui.Spacing();
 
         // Values below are read after the preset combo so a preset picked this frame is shown immediately.
         var endpoint = config.ApiEndpoint;
-        if (ImGui.InputText("API Endpoint URL", ref endpoint, UrlMaxLength))
+        if (ImGui.InputText(texts.ApiEndpointUrlLabel, ref endpoint, UrlMaxLength))
         {
             config.ApiEndpoint = endpoint;
             config.EndpointPreset = ApiEndpointPresets.CustomId;
             config.Save();
         }
 
-        if (EndpointResolver.TryResolve(config.ApiEndpoint, out var resolvedUri, out var endpointError))
+        if (EndpointResolver.TryResolveStatus(config.ApiEndpoint, out var resolvedUri, out var endpointError))
         {
-            ImGui.TextDisabled($"Requests go to: {resolvedUri}");
+            ImGui.TextDisabled(texts.RequestsGoTo(resolvedUri!.ToString()));
         }
         else
         {
-            DrawColoredText(ErrorColor, endpointError);
+            DrawColoredText(ErrorColor, EndpointResolver.GetErrorMessage(endpointError, texts));
         }
 
         ImGui.Spacing();
 
         var apiKey = config.ApiKey;
-        if (ImGui.InputText("API Key", ref apiKey, ApiKeyMaxLength, ImGuiInputTextFlags.Password))
+        if (ImGui.InputText(texts.ApiKeyLabel, ref apiKey, ApiKeyMaxLength, ImGuiInputTextFlags.Password))
         {
             config.ApiKey = apiKey;
             config.Save();
         }
 
         var modelName = config.ModelName;
-        if (ImGui.InputText("Model Name", ref modelName, ModelMaxLength))
+        if (ImGui.InputText(texts.ModelNameLabel, ref modelName, ModelMaxLength))
         {
             config.ModelName = modelName;
             config.Save();
@@ -144,7 +169,7 @@ public sealed class ConfigWindow : Window, IDisposable
         var temperature = config.Temperature;
         ImGui.SetNextItemWidth(TemperatureSliderWidth * ImGuiHelpers.GlobalScale);
         if (ImGui.SliderFloat(
-                "Temperature",
+                texts.TemperatureLabel,
                 ref temperature,
                 Configuration.MinTemperature,
                 Configuration.MaxTemperature,
@@ -154,23 +179,24 @@ public sealed class ConfigWindow : Window, IDisposable
             config.Save();
         }
 
-        ImGui.TextDisabled("Higher values make replies more varied; lower values make them more consistent.");
+        ImGui.TextDisabled(texts.TemperatureHint);
         ImGui.Spacing();
     }
 
-    private static void DrawCharacterFacts(Configuration config)
+    private static string GetPresetLabel(ApiEndpointPreset preset, ILocalization texts) =>
+        preset.Id == ApiEndpointPresets.CustomId ? texts.CustomPresetLabel : preset.Label;
+
+    private static void DrawCharacterFacts(Configuration config, ILocalization texts)
     {
-        DrawSectionHeader("Character Facts");
-        ImGui.TextWrapped(
-            "These static facts about your character (name, race, gender, tone, job, and so on) are sent with every " +
-            "request in both modes, so the model knows who you are and how your character speaks.");
+        DrawSectionHeader(texts.CharacterFactsSection);
+        ImGui.TextWrapped(texts.CharacterFactsDescription);
         ImGui.Spacing();
 
         var facts = config.CharacterFacts ?? string.Empty;
         if (facts.Length == 0)
         {
             // Visible placeholder example, shown only while the field is empty. It is never saved as a value.
-            DrawHintText($"Example: {CharacterFactsExample}");
+            DrawHintText(texts.CharacterFactsExampleHint);
         }
 
         var height = CharacterFactsHeight * ImGuiHelpers.GlobalScale;
@@ -187,27 +213,29 @@ public sealed class ConfigWindow : Window, IDisposable
         ImGui.Spacing();
     }
 
-    private static void DrawPrompts(Configuration config)
+    private static void DrawPrompts(Configuration config, ILocalization texts)
     {
-        DrawSectionHeader("Prompts");
-        ImGui.TextWrapped("Leave a prompt empty to fall back to the built-in default.");
+        DrawSectionHeader(texts.PromptsSection);
+        ImGui.TextWrapped(texts.PromptsHint);
         ImGui.Spacing();
 
         DrawPromptEditor(
             config,
-            "Translate System Prompt",
+            texts.TranslateSystemPromptLabel,
             "##TranslateSystemPrompt",
             config.TranslateSystemPrompt,
             DefaultPrompts.TranslateSystem,
-            static (target, value) => target.TranslateSystemPrompt = value);
+            static (target, value) => target.TranslateSystemPrompt = value,
+            texts.ResetToDefaultButton);
 
         DrawPromptEditor(
             config,
-            "Ask System Prompt",
+            texts.AskSystemPromptLabel,
             "##AskSystemPrompt",
             config.AskSystemPrompt,
             DefaultPrompts.AskSystem,
-            static (target, value) => target.AskSystemPrompt = value);
+            static (target, value) => target.AskSystemPrompt = value,
+            texts.ResetToDefaultButton);
     }
 
     private static void DrawPromptEditor(
@@ -216,7 +244,8 @@ public sealed class ConfigWindow : Window, IDisposable
         string fieldLabel,
         string currentValue,
         string defaultValue,
-        Action<Configuration, string> apply)
+        Action<Configuration, string> apply,
+        string resetLabel)
     {
         ImGui.PushID(fieldLabel);
 
@@ -229,7 +258,7 @@ public sealed class ConfigWindow : Window, IDisposable
             config.Save();
         }
 
-        if (ImGui.Button("Reset to Default"))
+        if (ImGui.Button(resetLabel))
         {
             apply(config, defaultValue);
             config.Save();
@@ -239,45 +268,41 @@ public sealed class ConfigWindow : Window, IDisposable
         ImGui.Spacing();
     }
 
-    private static void DrawMiniBar(Plugin plugin)
+    private static void DrawMiniBar(Plugin plugin, ILocalization texts)
     {
         var config = plugin.Configuration;
-        DrawSectionHeader("Mini Bar");
-        ImGui.TextWrapped(
-            "A compact floating quick-translate bar that stays on screen while you play. " +
-            "Toggle it with /trmini, /tr bar, or the Mini Bar button in the main window.");
+        DrawSectionHeader(texts.MiniBarSection);
+        ImGui.TextWrapped(texts.MiniBarDescription);
         ImGui.Spacing();
 
         var show = config.ShowMiniBar;
-        if (ImGui.Checkbox("Show Mini Bar", ref show))
+        if (ImGui.Checkbox(texts.ShowMiniBarLabel, ref show))
         {
             plugin.SetMiniBarVisible(show);
         }
 
         var locked = config.LockMiniBarPosition;
-        if (ImGui.Checkbox("Lock Mini Bar position", ref locked))
+        if (ImGui.Checkbox(texts.LockMiniBarPositionLabel, ref locked))
         {
             config.LockMiniBarPosition = locked;
             config.Save();
         }
 
         var autoHide = config.AutoHideResultAfterCopy;
-        if (ImGui.Checkbox("Auto-hide result after Copy", ref autoHide))
+        if (ImGui.Checkbox(texts.AutoHideResultAfterCopyLabel, ref autoHide))
         {
             config.AutoHideResultAfterCopy = autoHide;
             config.Save();
         }
 
-        ImGui.TextDisabled("Drag the mini bar by any empty area to move it. Its position is saved automatically.");
+        ImGui.TextDisabled(texts.MiniBarDragHint);
         ImGui.Spacing();
     }
 
-    private static void DrawChatChannels(Configuration config)
+    private static void DrawChatChannels(Configuration config, ILocalization texts)
     {
-        DrawSectionHeader("Chat Channels");
-        ImGui.TextWrapped(
-            "Only checked channels are added to the 20-message context buffer. Changes apply to new messages; " +
-            "use Clear Context in the main window to remove old ones.");
+        DrawSectionHeader(texts.ChatChannelsSection);
+        ImGui.TextWrapped(texts.ChatChannelsDescription);
         ImGui.Spacing();
 
         if (!ImGui.BeginTable("##ChannelsTable", 2, ImGuiTableFlags.SizingStretchSame))
@@ -296,7 +321,7 @@ public sealed class ConfigWindow : Window, IDisposable
             ImGui.TableNextColumn();
 
             var enabled = config.EnabledChatTypes.Contains(option.Type);
-            if (ImGui.Checkbox($"{option.Label}##Channel_{option.Type}", ref enabled))
+            if (ImGui.Checkbox($"{option.GetLabel(texts)}##Channel_{option.Type}", ref enabled))
             {
                 if (enabled)
                 {

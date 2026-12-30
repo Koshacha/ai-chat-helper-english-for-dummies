@@ -1,15 +1,48 @@
+using AiChatHelper.Localization;
 using Dalamud.Game.Text;
 
 namespace AiChatHelper.Chat;
 
-public sealed record ChatChannelOption(XivChatType Type, string Label);
+public sealed record ChatChannelOption(XivChatType Type, Func<ILocalization, string> LabelSelector)
+{
+    /// <summary>Stable English label used in prompt context and as a default display label.</summary>
+    public string Label => LabelSelector(LocalizationCatalog.For(UiLanguage.English));
+
+    public string GetLabel(ILocalization texts) => LabelSelector(texts);
+}
 
 public static class ChatChannels
 {
-    private static readonly ChatChannelOption[] SupportedOptions = BuildSupportedOptions();
-
-    private static readonly IReadOnlyDictionary<XivChatType, string> LabelsByType =
-        SupportedOptions.ToDictionary(option => option.Type, option => option.Label);
+    private static readonly ChatChannelOption[] SupportedOptions =
+    [
+        new(XivChatType.Say, static texts => texts.ChannelSay),
+        new(XivChatType.Party, static texts => texts.ChannelParty),
+        new(XivChatType.Alliance, static texts => texts.ChannelAlliance),
+        new(XivChatType.FreeCompany, static texts => texts.ChannelFreeCompany),
+        new(XivChatType.TellIncoming, static texts => texts.ChannelTellIncoming),
+        new(XivChatType.TellOutgoing, static texts => texts.ChannelTellOutgoing),
+        new(XivChatType.Shout, static texts => texts.ChannelShout),
+        new(XivChatType.Yell, static texts => texts.ChannelYell),
+        new(XivChatType.CrossParty, static texts => texts.ChannelCrossParty),
+        new(XivChatType.Ls1, static texts => texts.ChannelLinkshell1),
+        new(XivChatType.Ls2, static texts => texts.ChannelLinkshell2),
+        new(XivChatType.Ls3, static texts => texts.ChannelLinkshell3),
+        new(XivChatType.Ls4, static texts => texts.ChannelLinkshell4),
+        new(XivChatType.Ls5, static texts => texts.ChannelLinkshell5),
+        new(XivChatType.Ls6, static texts => texts.ChannelLinkshell6),
+        new(XivChatType.Ls7, static texts => texts.ChannelLinkshell7),
+        new(XivChatType.Ls8, static texts => texts.ChannelLinkshell8),
+        new(XivChatType.CrossLinkShell1, static texts => texts.ChannelCrossWorldLinkshell1),
+        new(XivChatType.CrossLinkShell2, static texts => texts.ChannelCrossWorldLinkshell2),
+        new(XivChatType.CrossLinkShell3, static texts => texts.ChannelCrossWorldLinkshell3),
+        new(XivChatType.CrossLinkShell4, static texts => texts.ChannelCrossWorldLinkshell4),
+        new(XivChatType.CrossLinkShell5, static texts => texts.ChannelCrossWorldLinkshell5),
+        new(XivChatType.CrossLinkShell6, static texts => texts.ChannelCrossWorldLinkshell6),
+        new(XivChatType.CrossLinkShell7, static texts => texts.ChannelCrossWorldLinkshell7),
+        new(XivChatType.CrossLinkShell8, static texts => texts.ChannelCrossWorldLinkshell8),
+        new(XivChatType.PvPTeam, static texts => texts.ChannelPvPTeam),
+        new(XivChatType.NoviceNetwork, static texts => texts.ChannelNoviceNetwork),
+    ];
 
     private static readonly XivChatType[] DefaultEnabledTypes = SupportedOptions
         .Where(option => option.Type is not (XivChatType.PvPTeam or XivChatType.NoviceNetwork))
@@ -19,53 +52,28 @@ public static class ChatChannels
     /// <summary>
     /// Chat channels the plugin can track, in display order.
     /// </summary>
-    public static IReadOnlyList<ChatChannelOption> Supported { get; } = SupportedOptions;
+    public static IReadOnlyList<ChatChannelOption> Supported { get; } = Array.AsReadOnly(SupportedOptions);
 
     /// <summary>
     /// Channels enabled for a fresh configuration: every supported channel except PvP Team and
     /// Novice Network.
     /// </summary>
-    public static IReadOnlyList<XivChatType> DefaultEnabled { get; } = DefaultEnabledTypes;
+    public static IReadOnlyList<XivChatType> DefaultEnabled { get; } = Array.AsReadOnly(DefaultEnabledTypes);
 
     /// <summary>
-    /// Friendly English label for a tracked channel, or the enum member name for anything else.
+    /// Stable English channel label used in the prompt context buffer, or the enum member name
+    /// for anything else.
     /// </summary>
-    public static string GetLabel(XivChatType type) =>
-        LabelsByType.TryGetValue(type, out var label) ? label : type.ToString();
-
-    private static ChatChannelOption[] BuildSupportedOptions()
+    public static string GetLabel(XivChatType type)
     {
-        var options = new List<ChatChannelOption>
+        foreach (var option in SupportedOptions)
         {
-            new(XivChatType.Say, "Say"),
-            new(XivChatType.Party, "Party"),
-            new(XivChatType.Alliance, "Alliance"),
-            new(XivChatType.FreeCompany, "Free Company"),
-            new(XivChatType.TellIncoming, "Tell (incoming)"),
-            new(XivChatType.TellOutgoing, "Tell (outgoing)"),
-            new(XivChatType.Shout, "Shout"),
-            new(XivChatType.Yell, "Yell"),
-            new(XivChatType.CrossParty, "Cross-world Party"),
-            new(XivChatType.Ls1, "Linkshell 1"),
-            new(XivChatType.Ls2, "Linkshell 2"),
-            new(XivChatType.Ls3, "Linkshell 3"),
-            new(XivChatType.Ls4, "Linkshell 4"),
-            new(XivChatType.Ls5, "Linkshell 5"),
-            new(XivChatType.Ls6, "Linkshell 6"),
-            new(XivChatType.Ls7, "Linkshell 7"),
-            new(XivChatType.Ls8, "Linkshell 8"),
-            new(XivChatType.CrossLinkShell1, "Cross-world Linkshell 1"),
-            new(XivChatType.CrossLinkShell2, "Cross-world Linkshell 2"),
-            new(XivChatType.CrossLinkShell3, "Cross-world Linkshell 3"),
-            new(XivChatType.CrossLinkShell4, "Cross-world Linkshell 4"),
-            new(XivChatType.CrossLinkShell5, "Cross-world Linkshell 5"),
-            new(XivChatType.CrossLinkShell6, "Cross-world Linkshell 6"),
-            new(XivChatType.CrossLinkShell7, "Cross-world Linkshell 7"),
-            new(XivChatType.CrossLinkShell8, "Cross-world Linkshell 8"),
-            new(XivChatType.PvPTeam, "PvP Team"),
-            new(XivChatType.NoviceNetwork, "Novice Network"),
-        };
+            if (option.Type == type)
+            {
+                return option.Label;
+            }
+        }
 
-        return options.ToArray();
+        return type.ToString();
     }
 }

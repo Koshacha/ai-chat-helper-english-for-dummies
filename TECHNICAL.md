@@ -11,6 +11,14 @@ The OpenAI preset keeps `https://openai.com` as its visible default endpoint. Wh
 
 The resolved address is always shown under the endpoint field in settings.
 
+## Localization
+
+- `Configuration.Language` is a persisted `UiLanguage` enum (`English` or `Russian`, default `English`). `Configuration.Normalize()` resets unknown values to English.
+- `ILocalization` defines every plugin-owned user-facing string, including formatted status/error methods. `EnglishLocalization` and `RussianLocalization` both implement it, and `LocalizationCatalog.For(language)` selects the implementation. Because both catalogs are strongly typed, adding a string without translating it fails compilation instead of silently falling back.
+- UI code reads `Plugin.Localization` while drawing, so changing the language updates MainWindow, ConfigWindow, MiniBarWindow, tooltips, buttons, hints, statuses, and plugin-generated validation/errors immediately. Window titles are rebuilt from localized text plus their stable `###` IDs, and command help messages are refreshed in place.
+- `Windows/LanguageFlagSelector.cs` is a reusable widget that draws the UK flag and Russian tricolor with ImGui draw lists (no external images or emoji) and shows selected and hovered states.
+- `EndpointResolver` returns an `EndpointResolutionError` code that is mapped to localized text by the UI/LLM client. `LlmClient.SendAsync` receives the active `ILocalization` for validation/network/timeout/API-failure messages, while API-returned error details are kept verbatim. `DefaultPrompts` and `PromptBuilder` stay English because they are AI prompt content, not UI.
+
 ## Privacy and safety implementation
 
 - Uses only standard Dalamud services: `IDalamudPluginInterface`, `IChatGui`, `ICommandManager`, and `IPluginLog` through `[PluginService]`.
@@ -26,11 +34,17 @@ The resolved address is always shown under the endpoint field in settings.
 AiChatHelper/
   AiChatHelper.csproj
   Plugin.cs                     # Services, commands, chat hook, composition root
-  Configuration.cs              # Saved settings and defaults
+  Configuration.cs              # Saved settings and defaults (including UI language)
   Assets/                       # Bundled Noto Sans font and its license
   Chat/
     ChatChannels.cs             # Supported channels, labels and defaults
     ChatContextBuffer.cs        # 20-message ring buffer
+  Localization/
+    UiLanguage.cs               # Persisted language enum (English, Russian)
+    ILocalization.cs            # Strongly typed UI string contract
+    EnglishLocalization.cs      # English catalog
+    RussianLocalization.cs      # Russian catalog
+    LocalizationCatalog.cs      # Language -> catalog selection
   Llm/
     ApiEndpointPresets.cs       # OpenAI, DeepSeek, Gemini, OpenRouter, Custom
     EndpointResolver.cs         # Base URL -> /chat/completions resolution
@@ -41,7 +55,8 @@ AiChatHelper/
   Windows/
     MainWindow.cs               # History, context controls, input, copy feedback
     MiniBarWindow.cs            # Compact Translate-only HUD mini bar
-    ConfigWindow.cs             # API, facts, prompts, mini bar options, channels
+    ConfigWindow.cs             # Language, API, facts, prompts, mini bar options, channels
+    LanguageFlagSelector.cs     # Reusable draw-list UK/Russian flag buttons
 .github/workflows/build.yml     # CI build, packaging and releases
 .github/scripts/pluginmaster.py # Custom repository manifest generator
 repo.json                       # Plugin repository manifest served from main, updated by CI

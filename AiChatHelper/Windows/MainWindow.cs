@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Numerics;
 using AiChatHelper.Chat;
 using AiChatHelper.Llm;
+using AiChatHelper.Localization;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Windowing;
@@ -14,18 +15,7 @@ namespace AiChatHelper.Windows;
 /// </summary>
 public sealed class MainWindow : Window, IDisposable
 {
-    private const string WindowTitle = "AI Chat Helper###AiChatHelperMain";
-
-    private const string TranslateHint = "Type message to translate...";
-    private const string AskHint = "Ask a question about the chat...";
-    private const string TranslateLabel = "Translate";
-    private const string AskLabel = "Ask";
-    private const string CopyLabel = "Copy";
-    private const string CopiedLabel = "Copied!";
-
-    // "###..." keeps the visible label while giving the mode buttons IDs distinct from the submit button.
-    private const string TranslateModeButtonLabel = "Translate###ModeTranslate";
-    private const string AskModeButtonLabel = "Ask###ModeAsk";
+    private const string WindowClassId = "###AiChatHelperMain";
 
     private const int MaxInputLength = 2000;
     private const long CopyFeedbackMilliseconds = 1500;
@@ -67,7 +57,7 @@ public sealed class MainWindow : Window, IDisposable
     private volatile bool disposed;
 
     public MainWindow(Plugin plugin)
-        : base(WindowTitle)
+        : base(BuildWindowTitle(plugin.Localization.MainWindowTitle))
     {
         this.plugin = plugin;
 
@@ -92,14 +82,21 @@ public sealed class MainWindow : Window, IDisposable
             return;
         }
 
+        var texts = plugin.Localization;
+        RefreshTitle(texts);
+
         // The bundled font covers Cyrillic, so Russian input remains readable in the window.
         using var fontScope = plugin.UiFont.Push();
         DrainCompletions();
-        DrawTopBar();
+        DrawTopBar(texts);
         ImGui.Separator();
-        DrawHistory();
-        DrawInputArea();
+        DrawHistory(texts);
+        DrawInputArea(texts);
     }
+
+    internal void RefreshTitle(ILocalization texts) => WindowName = BuildWindowTitle(texts.MainWindowTitle);
+
+    private static string BuildWindowTitle(string title) => title + WindowClassId;
 
     public void Dispose()
     {
@@ -119,18 +116,18 @@ public sealed class MainWindow : Window, IDisposable
             {
                 Plugin.Log.Warning(
                     "AI Chat Helper request returned an error: {Error}",
-                    completion.Result.Error ?? "Unknown error.");
+                    completion.Result.Error ?? plugin.Localization.UnknownError);
             }
         }
     }
 
-    private void DrawTopBar()
+    private void DrawTopBar(ILocalization texts)
     {
         ImGui.AlignTextToFramePadding();
-        ImGui.TextDisabled($"Context: {plugin.ContextBuffer.Count}/{ChatContextBuffer.Capacity}");
+        ImGui.TextDisabled(texts.ContextStatus(plugin.ContextBuffer.Count, ChatContextBuffer.Capacity));
         ImGui.SameLine();
 
-        if (ImGui.Button("Clear Context"))
+        if (ImGui.Button(texts.ClearContext))
         {
             plugin.ContextBuffer.Clear();
         }
@@ -144,7 +141,7 @@ public sealed class MainWindow : Window, IDisposable
             ImGui.PushStyleColor(ImGuiCol.ButtonActive, ActiveModeButtonActive);
         }
 
-        if (ImGui.Button("Mini Bar"))
+        if (ImGui.Button(texts.MiniBarButton))
         {
             plugin.ToggleMiniBar();
         }
@@ -156,17 +153,17 @@ public sealed class MainWindow : Window, IDisposable
 
         if (ImGui.IsItemHovered())
         {
-            ImGui.SetTooltip("Toggle the quick-translate mini bar (/trmini)");
+            ImGui.SetTooltip(texts.MiniBarTooltip);
         }
 
         ImGui.SameLine();
-        if (ImGui.Button("Settings"))
+        if (ImGui.Button(texts.SettingsButton))
         {
             plugin.ToggleConfigUi();
         }
     }
 
-    private void DrawHistory()
+    private void DrawHistory(ILocalization texts)
     {
         var scale = ImGuiHelpers.GlobalScale;
         var style = ImGui.GetStyle();
@@ -182,7 +179,7 @@ public sealed class MainWindow : Window, IDisposable
         ImGui.BeginChild("##History", new Vector2(0f, historyHeight), true);
         if (history.Count == 0)
         {
-            DrawEmptyHistoryHint(scale);
+            DrawEmptyHistoryHint(scale, texts);
         }
         else
         {
@@ -190,11 +187,11 @@ public sealed class MainWindow : Window, IDisposable
             {
                 if (entry.IsUser)
                 {
-                    DrawUserEntry(entry);
+                    DrawUserEntry(entry, texts);
                 }
                 else
                 {
-                    DrawAssistantEntry(entry);
+                    DrawAssistantEntry(entry, texts);
                 }
             }
         }
@@ -208,25 +205,23 @@ public sealed class MainWindow : Window, IDisposable
         ImGui.EndChild();
     }
 
-    private static void DrawEmptyHistoryHint(float scale)
+    private static void DrawEmptyHistoryHint(float scale, ILocalization texts)
     {
         ImGui.Dummy(new Vector2(0f, HistoryHintTopPadding * scale));
-        ImGui.TextDisabled("No messages yet.");
+        ImGui.TextDisabled(texts.NoMessagesYet);
         ImGui.Spacing();
 
         ImGui.PushStyleColor(ImGuiCol.Text, HintColor);
-        ImGui.TextWrapped(
-            "Translate gives you two English variants (Natural and Short / Slang) to copy into chat. " +
-            "Ask answers questions about your recent chat context.");
+        ImGui.TextWrapped(texts.EmptyHistoryDescription);
         ImGui.Spacing();
-        ImGui.TextWrapped("Nothing is sent to chat automatically. You copy the variant you like and paste it yourself.");
+        ImGui.TextWrapped(texts.EmptyHistoryFooter);
         ImGui.PopStyleColor();
     }
 
-    private static void DrawUserEntry(HistoryEntry entry)
+    private static void DrawUserEntry(HistoryEntry entry, ILocalization texts)
     {
         var isAsk = entry.Mode == AssistantMode.Ask;
-        var label = isAsk ? "[Ask]" : "[Translate]";
+        var label = isAsk ? texts.AskTag : texts.TranslateTag;
         var accent = isAsk ? AskAccent : TranslateAccent;
 
         DrawColoredText(accent, label);
@@ -235,7 +230,7 @@ public sealed class MainWindow : Window, IDisposable
         ImGui.Spacing();
     }
 
-    private void DrawAssistantEntry(HistoryEntry entry)
+    private void DrawAssistantEntry(HistoryEntry entry, ILocalization texts)
     {
         var scale = ImGuiHelpers.GlobalScale;
         var cardWidth = ImGui.GetContentRegionAvail().X;
@@ -246,7 +241,7 @@ public sealed class MainWindow : Window, IDisposable
         {
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
-            DrawAssistantBody(entry);
+            DrawAssistantBody(entry, texts);
             ImGui.EndTable();
         }
 
@@ -254,25 +249,25 @@ public sealed class MainWindow : Window, IDisposable
         ImGui.Spacing();
     }
 
-    private void DrawAssistantBody(HistoryEntry entry)
+    private void DrawAssistantBody(HistoryEntry entry, ILocalization texts)
     {
         if (entry.IsPending)
         {
-            ImGui.TextDisabled("Thinking...");
+            ImGui.TextDisabled(texts.Thinking);
             return;
         }
 
         var result = entry.Result;
         if (result is null)
         {
-            ImGui.TextDisabled("No response.");
+            ImGui.TextDisabled(texts.NoResponse);
             return;
         }
 
         if (result.IsError)
         {
-            DrawColoredText(ErrorColor, "Error");
-            ImGui.TextWrapped(result.Error ?? "Unknown error.");
+            DrawColoredText(ErrorColor, texts.ErrorLabel);
+            ImGui.TextWrapped(result.Error ?? texts.UnknownError);
             return;
         }
 
@@ -280,22 +275,34 @@ public sealed class MainWindow : Window, IDisposable
         {
             if (result.IsFallback)
             {
-                DrawCopyableSection(entry.Id, "Raw response (JSON fallback)", ":fallback", result.Natural, FallbackColor);
+                DrawCopyableSection(
+                    texts,
+                    entry.Id,
+                    texts.RawResponseJsonFallback,
+                    ":fallback",
+                    result.Natural,
+                    FallbackColor);
             }
             else
             {
-                DrawCopyableSection(entry.Id, "Natural", ":natural", result.Natural, TranslateAccent);
+                DrawCopyableSection(texts, entry.Id, texts.NaturalLabel, ":natural", result.Natural, TranslateAccent);
                 ImGui.Separator();
-                DrawCopyableSection(entry.Id, "Short / Slang", ":short", result.Short, TranslateAccent);
+                DrawCopyableSection(texts, entry.Id, texts.ShortSlangLabel, ":short", result.Short, TranslateAccent);
             }
         }
         else
         {
-            DrawCopyableSection(entry.Id, label: null, ":answer", result.Text, AskAccent);
+            DrawCopyableSection(texts, entry.Id, label: null, ":answer", result.Text, AskAccent);
         }
     }
 
-    private void DrawCopyableSection(int entryId, string? label, string keySuffix, string? text, Vector4 labelColor)
+    private void DrawCopyableSection(
+        ILocalization texts,
+        int entryId,
+        string? label,
+        string keySuffix,
+        string? text,
+        Vector4 labelColor)
     {
         if (label is not null)
         {
@@ -305,24 +312,24 @@ public sealed class MainWindow : Window, IDisposable
         var value = text ?? string.Empty;
         if (value.Length == 0)
         {
-            ImGui.TextDisabled("(empty response)");
+            ImGui.TextDisabled(texts.EmptyResponseLabel);
             return;
         }
 
         ImGui.TextWrapped(value);
-        DrawCopyButton(entryId, keySuffix, value);
+        DrawCopyButton(texts, entryId, keySuffix, value);
     }
 
-    private void DrawCopyButton(int entryId, string keySuffix, string text)
+    private void DrawCopyButton(ILocalization texts, int entryId, string keySuffix, string text)
     {
         var scale = ImGuiHelpers.GlobalScale;
         var key = $"{entryId}:{keySuffix}";
         var isCopied = copiedKey == key && Environment.TickCount64 < copiedUntil;
-        var label = isCopied ? CopiedLabel : CopyLabel;
+        var label = isCopied ? texts.CopiedButton : texts.CopyButton;
 
         var textWidth = MathF.Max(
-            ImGui.CalcTextSize(CopyLabel).X,
-            ImGui.CalcTextSize(CopiedLabel).X);
+            ImGui.CalcTextSize(texts.CopyButton).X,
+            ImGui.CalcTextSize(texts.CopiedButton).X);
         var buttonWidth = MathF.Max(textWidth, MinCopyButtonWidth * scale) + (ImGui.GetStyle().FramePadding.X * 2f);
 
         if (isCopied)
@@ -347,26 +354,27 @@ public sealed class MainWindow : Window, IDisposable
         }
     }
 
-    private void DrawInputArea()
+    private void DrawInputArea(ILocalization texts)
     {
         var scale = ImGuiHelpers.GlobalScale;
         var style = ImGui.GetStyle();
 
-        DrawModeToggle(style, scale);
-        ImGui.Checkbox("Ignore chat context", ref ignoreChatContext);
-        DrawInputRow(style, scale);
-        DrawStatusLine();
+        DrawModeToggle(texts, style, scale);
+        ImGui.Checkbox(texts.IgnoreChatContext, ref ignoreChatContext);
+        DrawInputRow(texts, style, scale);
+        DrawStatusLine(texts);
     }
 
-    private void DrawModeToggle(ImGuiStylePtr style, float scale)
+    private void DrawModeToggle(ILocalization texts, ImGuiStylePtr style, float scale)
     {
         var spacing = style.ItemSpacing.X;
         var availableWidth = ImGui.GetContentRegionAvail().X;
         var buttonWidth = MathF.Max((availableWidth - spacing) * 0.5f, MinToggleButtonWidth * scale);
 
-        DrawModeButton(AssistantMode.Translate, TranslateModeButtonLabel, buttonWidth);
+        // "###..." keeps the visible label while giving the mode buttons IDs distinct from the submit button.
+        DrawModeButton(AssistantMode.Translate, $"{texts.TranslateButton}###ModeTranslate", buttonWidth);
         ImGui.SameLine();
-        DrawModeButton(AssistantMode.Ask, AskModeButtonLabel, buttonWidth);
+        DrawModeButton(AssistantMode.Ask, $"{texts.AskButton}###ModeAsk", buttonWidth);
     }
 
     private void DrawModeButton(AssistantMode buttonMode, string label, float width)
@@ -390,13 +398,13 @@ public sealed class MainWindow : Window, IDisposable
         }
     }
 
-    private void DrawInputRow(ImGuiStylePtr style, float scale)
+    private void DrawInputRow(ILocalization texts, ImGuiStylePtr style, float scale)
     {
         var isTranslate = mode == AssistantMode.Translate;
-        var hint = isTranslate ? TranslateHint : AskHint;
-        var sendLabel = isTranslate ? TranslateLabel : AskLabel;
+        var hint = isTranslate ? texts.TranslateInputHint : texts.AskInputHint;
+        var sendLabel = isTranslate ? texts.TranslateButton : texts.AskButton;
 
-        var sendWidth = MathF.Max(ImGui.CalcTextSize(TranslateLabel).X, MinSendButtonWidth * scale)
+        var sendWidth = MathF.Max(ImGui.CalcTextSize(texts.TranslateButton).X, MinSendButtonWidth * scale)
                         + (style.FramePadding.X * 2f);
         var spacing = style.ItemSpacing.X;
         var inputWidth = MathF.Max(ImGui.GetContentRegionAvail().X - sendWidth - spacing, MinInputWidth * scale);
@@ -433,15 +441,15 @@ public sealed class MainWindow : Window, IDisposable
         }
     }
 
-    private void DrawStatusLine()
+    private void DrawStatusLine(ILocalization texts)
     {
         if (isBusy)
         {
-            DrawColoredText(TranslateAccent, "Thinking...");
+            DrawColoredText(TranslateAccent, texts.Thinking);
         }
         else
         {
-            ImGui.TextDisabled("Enter to send");
+            ImGui.TextDisabled(texts.EnterToSend);
         }
     }
 
@@ -499,7 +507,7 @@ public sealed class MainWindow : Window, IDisposable
         }
         catch (OperationCanceledException)
         {
-            result = AssistantResult.Failure(requestMode, "Request cancelled.");
+            result = AssistantResult.Failure(requestMode, plugin.Localization.RequestCancelled);
         }
         catch (Exception ex)
         {
@@ -508,7 +516,7 @@ public sealed class MainWindow : Window, IDisposable
                 Plugin.Log.Error(ex, "AI Chat Helper request failed unexpectedly.");
             }
 
-            result = AssistantResult.Failure(requestMode, $"Request failed: {ex.Message}");
+            result = AssistantResult.Failure(requestMode, plugin.Localization.RequestFailed(ex.Message));
         }
 
         completions.Enqueue(new PendingCompletion(pending, result));
