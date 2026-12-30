@@ -53,7 +53,8 @@ public sealed class MiniBarWindow : Window, IDisposable
         this.plugin = plugin;
 
         Flags = BuildFlags();
-        IsOpen = plugin.Configuration.ShowMiniBar;
+        // Visibility is driven by Plugin from Configuration.ShowMiniBar and the in-world check.
+        IsOpen = false;
         DisableWindowSounds = true;
         RespectCloseHotkey = false;
     }

@@ -19,9 +19,13 @@ The resolved address is always shown under the endpoint field in settings.
 - `Windows/LanguageFlagSelector.cs` is a reusable widget that draws the UK flag and Russian tricolor with ImGui draw lists (no external images or emoji) and shows selected and hovered states.
 - `EndpointResolver` returns an `EndpointResolutionError` code that is mapped to localized text by the UI/LLM client. `LlmClient.SendAsync` receives the active `ILocalization` for validation/network/timeout/API-failure messages, while API-returned error details are kept verbatim. `DefaultPrompts` and `PromptBuilder` stay English because they are AI prompt content, not UI.
 
+## Mini Bar visibility
+
+`Configuration.ShowMiniBar` stores the user's preference, while `MiniBarWindow.IsOpen` is the effective visibility. `Plugin.OnDraw` (subscribed to `UiBuilder.Draw` before `WindowSystem.Draw`) calls `UpdateMiniBarVisibility()` every UI frame, setting `IsOpen` to `ShowMiniBar && IsInGameWorld`. `IsInGameWorld` requires `IClientState.IsLoggedIn` and neither `ConditionFlag.BetweenAreas` nor `BetweenAreas51`, so the bar is hidden on menus, character selection, loading/zoning screens, and when logged out without modifying the saved preference. `SetMiniBarVisible` only updates and saves the preference and refreshes effective visibility, so enabling the bar outside the world shows it as soon as the player enters it. The in-world check is isolated so cutscene-based hiding can be added later.
+
 ## Privacy and safety implementation
 
-- Uses only standard Dalamud services: `IDalamudPluginInterface`, `IChatGui`, `ICommandManager`, and `IPluginLog` through `[PluginService]`.
+- Uses only standard Dalamud services: `IDalamudPluginInterface`, `IChatGui`, `ICommandManager`, `IPluginLog`, `IClientState`, and `ICondition` through `[PluginService]`.
 - No `FFXIVClientStructs`, no `unsafe` code, no memory reads/writes, and no direct chat sending. The only output action is `ImGui.SetClipboardText`.
 - Chat is read from `IChatGui.ChatMessage` for checked channels only and stored in memory (20 lines, cleared when the plugin reloads).
 - When you send a request, the plugin sends the active prompt, Character Facts, the recent chat buffer (unless **Ignore chat context** is checked), and your message to the endpoint you configured. No other server is involved.
