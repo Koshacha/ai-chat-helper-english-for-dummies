@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using AiChatHelper.Localization;
 
 namespace AiChatHelper.Llm;
 
@@ -12,7 +13,6 @@ namespace AiChatHelper.Llm;
 public sealed class LlmClient : IDisposable
 {
     private const int MaxErrorDetailLength = 300;
-    private const string RedactedMarker = "[redacted]";
 
     private static readonly Regex WhitespaceRun = new(@"\s+", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
@@ -40,36 +40,47 @@ public sealed class LlmClient : IDisposable
     }
 
     /// <summary>
-    /// Sends a single chat completions request and maps the outcome to an <see cref="AssistantResult"/>.
-    /// Validation and network failures are returned as error results; caller cancellation is rethrown.
+    /// Sends a single chat completions request using the default English error catalog.
     /// </summary>
-    public async Task<AssistantResult> SendAsync(LlmRequest request, CancellationToken cancellationToken = default)
+    public Task<AssistantResult> SendAsync(LlmRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync(request, LocalizationCatalog.For(UiLanguage.English), cancellationToken);
+
+    /// <summary>
+    /// Sends a single chat completions request and maps the outcome to an <see cref="AssistantResult"/>.
+    /// Validation and network failures are returned as error results using <paramref name="texts"/>;
+    /// caller cancellation is rethrown.
+    /// </summary>
+    public async Task<AssistantResult> SendAsync(
+        LlmRequest request,
+        ILocalization texts,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(texts);
 
         var mode = request.Mode;
 
         var apiKey = request.ApiKey?.Trim() ?? string.Empty;
         if (apiKey.Length == 0)
         {
-            return AssistantResult.Failure(mode, "API key is not configured. Open Settings and enter one.");
+            return AssistantResult.Failure(mode, texts.ApiKeyNotConfigured);
         }
 
         var model = request.Model?.Trim() ?? string.Empty;
         if (model.Length == 0)
         {
-            return AssistantResult.Failure(mode, "Model name is not configured. Open Settings and enter one.");
+            return AssistantResult.Failure(mode, texts.ModelNameNotConfigured);
         }
 
         var userInput = request.UserInput?.Trim() ?? string.Empty;
         if (userInput.Length == 0)
         {
-            return AssistantResult.Failure(mode, "Enter a message first.");
+            return AssistantResult.Failure(mode, texts.EnterMessageFirst);
         }
 
-        if (!EndpointResolver.TryResolve(request.Endpoint, out var endpointUri, out var endpointError) || endpointUri is null)
+        if (!EndpointResolver.TryResolveStatus(request.Endpoint, out var endpointUri, out var endpointError) || endpointUri is null)
         {
-            return AssistantResult.Failure(mode, endpointError);
+            return AssistantResult.Failure(mode, EndpointResolver.GetErrorMessage(endpointError, texts));
         }
 
         var systemPrompt = request.SystemPrompt ?? string.Empty;
@@ -103,14 +114,14 @@ public sealed class LlmClient : IDisposable
 
             if (!response.IsSuccessStatusCode)
             {
-                return AssistantResult.Failure(mode, BuildHttpError((int)response.StatusCode, responseBody, apiKey));
+                return AssistantResult.Failure(mode, BuildHttpError((int)response.StatusCode, responseBody, apiKey, texts));
             }
 
             using var document = JsonDocument.Parse(responseBody);
             var content = ExtractContent(document.RootElement);
             if (string.IsNullOrWhiteSpace(content))
             {
-                return AssistantResult.Failure(mode, "The model returned an empty response.");
+                return AssistantResult.Failure(mode, texts.EmptyModelResponse);
             }
 
             if (mode == AssistantMode.Ask)
@@ -121,7 +132,7 @@ public sealed class LlmClient : IDisposable
             var parsed = ResponseParser.ParseTranslation(content);
             if (parsed.IsFallback && parsed.Natural is null)
             {
-                return AssistantResult.Failure(mode, "The model returned an empty response.");
+                return AssistantResult.Failure(mode, texts.EmptyModelResponse);
             }
 
             return AssistantResult.Translation(parsed.Natural, parsed.Short, parsed.IsFallback);
@@ -132,19 +143,19 @@ public sealed class LlmClient : IDisposable
         }
         catch (OperationCanceledException)
         {
-            return AssistantResult.Failure(mode, "The request timed out. Check your connection and try again.");
+            return AssistantResult.Failure(mode, texts.RequestTimedOut);
         }
         catch (HttpRequestException ex)
         {
-            return AssistantResult.Failure(mode, $"Network error: {RedactSecret(ex.Message, apiKey)}");
+            return AssistantResult.Failure(mode, texts.NetworkError(RedactSecret(ex.Message, apiKey, texts)));
         }
         catch (JsonException)
         {
-            return AssistantResult.Failure(mode, "The API returned an invalid JSON response.");
+            return AssistantResult.Failure(mode, texts.InvalidJsonResponse);
         }
         catch (Exception ex)
         {
-            return AssistantResult.Failure(mode, $"Request failed: {RedactSecret(ex.Message, apiKey)}");
+            return AssistantResult.Failure(mode, texts.RequestFailed(RedactSecret(ex.Message, apiKey, texts)));
         }
     }
 
@@ -214,13 +225,14 @@ public sealed class LlmClient : IDisposable
     }
 
     /// <summary>
-    /// Builds <c>API request failed (&lt;status&gt;): &lt;detail&gt;</c> from a non-2xx body,
-    /// preferring JSON <c>error.message</c>, then <c>message</c>, then <c>detail</c>, then raw text.
+    /// Builds a localized HTTP failure message from a non-2xx body, preferring JSON
+    /// <c>error.message</c>, then <c>message</c>, then <c>detail</c>, then raw text. The API detail
+    /// itself is kept verbatim.
     /// </summary>
-    private static string BuildHttpError(int statusCode, string responseBody, string apiKey)
+    private static string BuildHttpError(int statusCode, string responseBody, string apiKey, ILocalization texts)
     {
         var detail = ExtractErrorDetail(responseBody);
-        detail = RedactSecret(detail, apiKey);
+        detail = RedactSecret(detail, apiKey, texts);
         detail = WhitespaceRun.Replace(detail, " ").Trim();
 
         if (detail.Length > MaxErrorDetailLength)
@@ -234,9 +246,7 @@ public sealed class LlmClient : IDisposable
             detail = detail[..cut] + "...";
         }
 
-        return detail.Length == 0
-            ? $"API request failed (HTTP {statusCode})."
-            : $"API request failed ({statusCode}): {detail}";
+        return texts.ApiRequestFailed(statusCode, detail);
     }
 
     private static string ExtractErrorDetail(string? body)
@@ -295,7 +305,7 @@ public sealed class LlmClient : IDisposable
         return false;
     }
 
-    private static string RedactSecret(string? value, string secret)
+    private static string RedactSecret(string? value, string secret, ILocalization texts)
     {
         if (string.IsNullOrEmpty(value))
         {
@@ -303,7 +313,7 @@ public sealed class LlmClient : IDisposable
         }
 
         return secret.Length > 0
-            ? value.Replace(secret, RedactedMarker, StringComparison.Ordinal)
+            ? value.Replace(secret, texts.RedactedMarker, StringComparison.Ordinal)
             : value;
     }
 }

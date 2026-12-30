@@ -16,7 +16,7 @@ Type a message and get two English versions to copy into chat, or switch to Ask 
 - **Flexible prompts:** both system prompts can be edited and reset to their defaults.
 - **In-memory history:** requests and answer cards live only until the plugin is reloaded; nothing is written to disk.
 - **Mini Bar:** a compact, draggable quick-translate HUD widget for duties. It stays collapsed to a single input row until a response arrives, then shows Natural and Short variants with copy buttons. Visibility, position lock, and optional auto-hide after copying are saved in settings.
-- **English UI with Cyrillic support:** all interface text is English, while input fields accept UTF-8/Cyrillic. A bundled Noto Sans font makes Russian text readable in the plugin windows.
+- **English and Russian UI:** choose the interface language with UK and Russian flag buttons at the top of settings. The switch applies immediately, without reloading the plugin. The default is English; built-in AI prompts stay in English, and AI replies or API-returned error details are not translated. A bundled Noto Sans font makes Cyrillic text readable in the plugin windows.
 
 ## Commands
 
@@ -51,11 +51,12 @@ See [TECHNICAL.md](TECHNICAL.md#building-from-source).
 ## Usage
 
 1. Open the window with `/tr`, then open **Settings** if this is your first run.
-2. Pick an **API Preset**, enter your **API Key**, and check the **Requests go to:** line under the endpoint field.
-3. Optionally fill **Character Facts**, adjust the prompts, and choose which chat channels to track.
-4. Pick **Translate** or **Ask**, type your message, and press `Enter` (without `Shift`) or the **Translate** / **Ask** button.
-5. While the request is running, **Thinking...** is shown and sending again is blocked. Use **Copy** on the variant you like; the button shows **Copied!** for 1.5 seconds.
-6. Tick **Ignore chat context** when a request should not include the recent chat buffer.
+2. Pick the interface language in the **Language** section at the top of settings (English or Russian).
+3. Pick an **API Preset**, enter your **API Key**, and check the **Requests go to:** line under the endpoint field.
+4. Optionally fill **Character Facts**, adjust the prompts, and choose which chat channels to track.
+5. Pick **Translate** or **Ask**, type your message, and press `Enter` (without `Shift`) or the **Translate** / **Ask** button.
+6. While the request is running, **Thinking...** is shown and sending again is blocked. Use **Copy** on the variant you like; the button shows **Copied!** for 1.5 seconds.
+7. Tick **Ignore chat context** when a request should not include the recent chat buffer.
 
 ### Mini Bar
 
@@ -70,6 +71,10 @@ The Mini Bar uses Translate mode only and automatically includes Character Facts
 
 ## Configuration
 
+### Language
+
+The **Language** section at the top of settings has clickable UK and Russian flag buttons for English and Russian. The selected flag is highlighted, and hovering a flag shows a localized tooltip. The chosen language is saved and applies immediately to all plugin windows, tooltips, buttons, hints, statuses, window titles, and plugin-generated validation/error messages. It defaults to English for existing configurations. Built-in AI prompts are not translated, and API/model-returned error details and AI responses are shown as returned by the model.
+
 ### API presets
 
 | Preset | Endpoint stored in settings | Default model |
@@ -80,7 +85,7 @@ The Mini Bar uses Translate mode only and automatically includes Character Facts
 | OpenRouter | `https://openrouter.ai/api/v1` | `openai/gpt-4o-mini` |
 | Custom | whatever you enter | whatever you enter |
 
-Default values are endpoint `https://openai.com`, model `gpt-4o-mini`, temperature `0.4` (slider range `0.00`–`2.00`), and an empty API key. The resolved request address is always shown under the endpoint field in settings; see [TECHNICAL.md](TECHNICAL.md#endpoint-resolution) for how URLs are normalized.
+Default values are language English, endpoint `https://openai.com`, model `gpt-4o-mini`, temperature `0.4` (slider range `0.00`–`2.00`), and an empty API key. The resolved request address is always shown under the endpoint field in settings; see [TECHNICAL.md](TECHNICAL.md#endpoint-resolution) for how URLs are normalized.
 
 ### Character Facts
 

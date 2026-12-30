@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Numerics;
 using AiChatHelper.Llm;
+using AiChatHelper.Localization;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility;
@@ -15,18 +16,7 @@ namespace AiChatHelper.Windows;
 /// </summary>
 public sealed class MiniBarWindow : Window, IDisposable
 {
-    private const string WindowTitle = "AI Chat Helper Mini Bar###AiChatHelperMiniBar";
-    private const string InputHint = "Quick translate...";
-    private const string TranslateTooltip = "Translate (Enter)";
-    private const string TranslatingTooltip = "Translating...";
-    private const string CopyTooltip = "Copy";
-    private const string CopiedTooltip = "Copied!";
-    private const string ClearResultTooltip = "Clear result";
-    private const string NaturalLabel = "Natural";
-    private const string ShortLabel = "Short";
-    private const string FallbackLabel = "Raw response";
-    private const string ErrorLabel = "Error";
-    private const string EmptyResponseLabel = "(empty response)";
+    private const string WindowClassId = "###AiChatHelperMiniBar";
 
     private const int MaxInputLength = 2000;
     private const long CopyFeedbackMilliseconds = 1500;
@@ -58,7 +48,7 @@ public sealed class MiniBarWindow : Window, IDisposable
     private volatile bool disposed;
 
     public MiniBarWindow(Plugin plugin)
-        : base(WindowTitle)
+        : base(BuildWindowTitle(plugin.Localization.MiniBarWindowTitle))
     {
         this.plugin = plugin;
 
@@ -72,6 +62,7 @@ public sealed class MiniBarWindow : Window, IDisposable
     {
         // Refresh the flags from settings so locking or unlocking the position applies immediately.
         Flags = BuildFlags();
+        RefreshTitle(plugin.Localization);
     }
 
     public override void Draw()
@@ -82,14 +73,20 @@ public sealed class MiniBarWindow : Window, IDisposable
         }
 
         Flags = BuildFlags();
+        var texts = plugin.Localization;
+        RefreshTitle(texts);
 
         // The bundled font covers Cyrillic, so Russian input remains readable in the mini bar.
         using var fontScope = plugin.UiFont.Push();
         DrainCompletions();
         MaybeAutoHideResult();
-        DrawInputRow();
-        DrawResult();
+        DrawInputRow(texts);
+        DrawResult(texts);
     }
+
+    internal void RefreshTitle(ILocalization texts) => WindowName = BuildWindowTitle(texts.MiniBarWindowTitle);
+
+    private static string BuildWindowTitle(string title) => title + WindowClassId;
 
     public void Dispose()
     {
@@ -112,7 +109,7 @@ public sealed class MiniBarWindow : Window, IDisposable
             {
                 Plugin.Log.Warning(
                     "AI Chat Helper mini bar request returned an error: {Error}",
-                    outcome.Error ?? "Unknown error.");
+                    outcome.Error ?? plugin.Localization.UnknownError);
             }
         }
     }
@@ -136,7 +133,7 @@ public sealed class MiniBarWindow : Window, IDisposable
         }
     }
 
-    private void DrawInputRow()
+    private void DrawInputRow(ILocalization texts)
     {
         var scale = ImGuiHelpers.GlobalScale;
         var inputWidth = InputWidth * scale;
@@ -145,7 +142,7 @@ public sealed class MiniBarWindow : Window, IDisposable
         ImGui.SetNextItemWidth(inputWidth);
         var enterPressed = ImGui.InputTextWithHint(
             "##MiniTranslateInput",
-            InputHint,
+            texts.MiniBarInputHint,
             ref inputText,
             MaxInputLength,
             ImGuiInputTextFlags.EnterReturnsTrue);
@@ -158,7 +155,7 @@ public sealed class MiniBarWindow : Window, IDisposable
             "##MiniTranslateButton",
             isBusy ? FontAwesomeIcon.Spinner : FontAwesomeIcon.WandMagicSparkles,
             buttonSize,
-            isBusy ? TranslatingTooltip : TranslateTooltip,
+            isBusy ? texts.MiniBarTranslatingTooltip : texts.MiniBarTranslateTooltip,
             disabled: !canSend);
 
         if (canSend && (enterPressed || buttonClicked))
@@ -201,7 +198,7 @@ public sealed class MiniBarWindow : Window, IDisposable
         }
         catch (OperationCanceledException)
         {
-            outcome = AssistantResult.Failure(AssistantMode.Translate, "Request cancelled.");
+            outcome = AssistantResult.Failure(AssistantMode.Translate, plugin.Localization.RequestCancelled);
         }
         catch (Exception ex)
         {
@@ -210,13 +207,13 @@ public sealed class MiniBarWindow : Window, IDisposable
                 Plugin.Log.Error(ex, "AI Chat Helper mini bar request failed unexpectedly.");
             }
 
-            outcome = AssistantResult.Failure(AssistantMode.Translate, $"Request failed: {ex.Message}");
+            outcome = AssistantResult.Failure(AssistantMode.Translate, plugin.Localization.RequestFailed(ex.Message));
         }
 
         completions.Enqueue(outcome);
     }
 
-    private void DrawResult()
+    private void DrawResult(ILocalization texts)
     {
         var current = result;
         if (current is null)
@@ -233,9 +230,10 @@ public sealed class MiniBarWindow : Window, IDisposable
         if (current.IsError)
         {
             DrawResultBlock(
+                texts,
                 "error",
-                ErrorLabel,
-                current.Error ?? "Unknown error.",
+                texts.ErrorLabel,
+                current.Error ?? texts.UnknownError,
                 ErrorColor,
                 showCopy: false,
                 showClose: true,
@@ -247,8 +245,9 @@ public sealed class MiniBarWindow : Window, IDisposable
         if (current.IsFallback)
         {
             DrawResultBlock(
+                texts,
                 "fallback",
-                FallbackLabel,
+                texts.MiniBarRawResponseLabel,
                 current.Natural,
                 FallbackColor,
                 showCopy: true,
@@ -259,8 +258,9 @@ public sealed class MiniBarWindow : Window, IDisposable
         }
 
         var continueDrawing = DrawResultBlock(
+            texts,
             "natural",
-            NaturalLabel,
+            texts.NaturalLabel,
             current.Natural,
             TranslateAccent,
             showCopy: true,
@@ -275,8 +275,9 @@ public sealed class MiniBarWindow : Window, IDisposable
 
         ImGui.Spacing();
         DrawResultBlock(
+            texts,
             "short",
-            ShortLabel,
+            texts.MiniBarShortLabel,
             current.Short,
             TranslateAccent,
             showCopy: true,
@@ -290,6 +291,7 @@ public sealed class MiniBarWindow : Window, IDisposable
     /// Returns false when the close button cleared the result, so the caller stops drawing further sections.
     /// </summary>
     private bool DrawResultBlock(
+        ILocalization texts,
         string key,
         string label,
         string? text,
@@ -326,7 +328,7 @@ public sealed class MiniBarWindow : Window, IDisposable
                 "##CloseResult",
                 FontAwesomeIcon.Times,
                 new Vector2(actionSize, actionSize),
-                ClearResultTooltip);
+                texts.MiniBarClearResultTooltip);
             right -= style.ItemSpacing.X;
         }
 
@@ -338,7 +340,7 @@ public sealed class MiniBarWindow : Window, IDisposable
                 "##CopyResult",
                 isCopied ? FontAwesomeIcon.Check : FontAwesomeIcon.Copy,
                 new Vector2(actionSize, actionSize),
-                isCopied ? CopiedTooltip : CopyTooltip,
+                isCopied ? texts.MiniBarCopiedTooltip : texts.MiniBarCopyTooltip,
                 highlight: isCopied);
         }
 
@@ -359,7 +361,7 @@ public sealed class MiniBarWindow : Window, IDisposable
 
         if (!hasText)
         {
-            ImGui.TextDisabled(EmptyResponseLabel);
+            ImGui.TextDisabled(texts.EmptyResponseLabel);
             return true;
         }
 

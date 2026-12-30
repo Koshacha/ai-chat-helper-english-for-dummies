@@ -1,6 +1,7 @@
 using System.IO;
 using AiChatHelper.Chat;
 using AiChatHelper.Llm;
+using AiChatHelper.Localization;
 using AiChatHelper.Windows;
 using Dalamud.Game.Chat;
 using Dalamud.Game.Command;
@@ -29,6 +30,8 @@ public sealed class Plugin : IDalamudPlugin
 
     public Configuration Configuration { get; init; }
 
+    public ILocalization Localization => LocalizationCatalog.For(Configuration.Language);
+
     public ChatContextBuffer ContextBuffer { get; } = new();
 
     public readonly WindowSystem WindowSystem = new("AiChatHelper");
@@ -41,6 +44,9 @@ public sealed class Plugin : IDalamudPlugin
     private readonly MainWindow mainWindow;
     private readonly MiniBarWindow miniBarWindow;
     private readonly LlmClient llmClient;
+    private readonly CommandInfo mainCommandInfo;
+    private readonly CommandInfo miniCommandInfo;
+    private readonly CommandInfo configCommandInfo;
     private readonly IFontHandle uiFont;
     private readonly CancellationTokenSource lifetimeCts = new();
 
@@ -59,18 +65,23 @@ public sealed class Plugin : IDalamudPlugin
         WindowSystem.AddWindow(mainWindow);
         WindowSystem.AddWindow(miniBarWindow);
 
-        CommandManager.AddHandler(MainCommand, new CommandInfo(OnMainCommand)
+        var texts = Localization;
+        mainCommandInfo = new CommandInfo(OnMainCommand)
         {
-            HelpMessage = "Toggle the AI Chat Helper window. Use '/tr bar' to toggle the quick-translate mini bar.",
-        });
-        CommandManager.AddHandler(MiniCommand, new CommandInfo(OnMiniCommand)
+            HelpMessage = texts.CommandMainHelp,
+        };
+        miniCommandInfo = new CommandInfo(OnMiniCommand)
         {
-            HelpMessage = "Toggle the compact quick-translate mini bar.",
-        });
-        CommandManager.AddHandler(ConfigCommand, new CommandInfo(OnConfigCommand)
+            HelpMessage = texts.CommandMiniHelp,
+        };
+        configCommandInfo = new CommandInfo(OnConfigCommand)
         {
-            HelpMessage = "Toggle the AI Chat Helper settings window.",
-        });
+            HelpMessage = texts.CommandConfigHelp,
+        };
+
+        CommandManager.AddHandler(MainCommand, mainCommandInfo);
+        CommandManager.AddHandler(MiniCommand, miniCommandInfo);
+        CommandManager.AddHandler(ConfigCommand, configCommandInfo);
 
         ChatGui.ChatMessage += OnChatMessage;
         PluginInterface.UiBuilder.Draw += WindowSystem.Draw;
@@ -106,7 +117,7 @@ public sealed class Plugin : IDalamudPlugin
             systemPrompt,
             userInput);
 
-        return await llmClient.SendAsync(request, lifetimeCts.Token).ConfigureAwait(false);
+        return await llmClient.SendAsync(request, Localization, lifetimeCts.Token).ConfigureAwait(false);
     }
 
     private void OnChatMessage(IHandleableChatMessage message)
@@ -134,6 +145,32 @@ public sealed class Plugin : IDalamudPlugin
     private void OnMiniCommand(string command, string arguments) => ToggleMiniBar();
 
     private void OnConfigCommand(string command, string arguments) => ToggleConfigUi();
+
+    internal void SetLanguage(UiLanguage language)
+    {
+        if (Configuration.Language == language)
+        {
+            return;
+        }
+
+        Configuration.Language = language;
+        Configuration.Save();
+        ApplyLanguage();
+    }
+
+    /// <summary>
+    /// Pushes the active language into all runtime UI surfaces that do not read it while drawing.
+    /// </summary>
+    private void ApplyLanguage()
+    {
+        var texts = Localization;
+        mainCommandInfo.HelpMessage = texts.CommandMainHelp;
+        miniCommandInfo.HelpMessage = texts.CommandMiniHelp;
+        configCommandInfo.HelpMessage = texts.CommandConfigHelp;
+        mainWindow.RefreshTitle(texts);
+        configWindow.RefreshTitle(texts);
+        miniBarWindow.RefreshTitle(texts);
+    }
 
     internal void ToggleConfigUi() => configWindow.Toggle();
 

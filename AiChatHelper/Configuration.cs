@@ -1,5 +1,6 @@
 using AiChatHelper.Chat;
 using AiChatHelper.Llm;
+using AiChatHelper.Localization;
 using Dalamud.Configuration;
 using Dalamud.Game.Text;
 
@@ -17,6 +18,9 @@ public sealed class Configuration : IPluginConfiguration
     public const float MaxTemperature = 2f;
 
     public int Version { get; set; } = CurrentVersion;
+
+    /// <summary>Interface language. Defaults to English for existing configurations.</summary>
+    public UiLanguage Language { get; set; } = UiLanguage.English;
 
     /// <summary>
     /// Identifier of the selected endpoint preset. The UI module owns the preset list;
@@ -58,6 +62,11 @@ public sealed class Configuration : IPluginConfiguration
     public void Normalize()
     {
         Version = CurrentVersion;
+
+        if (!Enum.IsDefined(Language))
+        {
+            Language = UiLanguage.English;
+        }
 
         if (string.IsNullOrWhiteSpace(EndpointPreset))
         {
