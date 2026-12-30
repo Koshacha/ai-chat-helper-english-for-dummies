@@ -274,7 +274,8 @@ public sealed class Plugin : IDalamudPlugin
     private static bool IsCutscenePlaying =>
         PluginInterface.UiBuilder.CutsceneActive
         || Condition[ConditionFlag.WatchingCutscene]
-        || Condition[ConditionFlag.WatchingCutscene78];
+        || Condition[ConditionFlag.WatchingCutscene78]
+        || Condition[ConditionFlag.OccupiedInCutSceneEvent];
 
     private void OnDraw()
     {

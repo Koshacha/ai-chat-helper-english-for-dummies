@@ -338,16 +338,17 @@ public sealed class MiniBarWindow : Window, IDisposable
 
     private static string GetVariantLabel(TranslationVariantResult variant, ILocalization texts)
     {
-        if (!string.IsNullOrWhiteSpace(variant.Label))
+        // Natural is a built-in label, so it follows the active UI language even for older results.
+        if (string.Equals(
+                variant.Id,
+                Configuration.NaturalVariantId,
+                StringComparison.OrdinalIgnoreCase))
         {
-            return variant.Label;
+            return texts.NaturalLabel;
         }
 
-        return string.Equals(
-            variant.Id,
-            Configuration.NaturalVariantId,
-            StringComparison.OrdinalIgnoreCase)
-            ? texts.NaturalLabel
+        return !string.IsNullOrWhiteSpace(variant.Label)
+            ? variant.Label
             : texts.VariantFallbackLabel;
     }
 
