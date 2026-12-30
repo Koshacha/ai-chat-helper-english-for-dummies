@@ -34,7 +34,7 @@ The resolved address is always shown under the endpoint field in settings.
 AiChatHelper/
   AiChatHelper.csproj
   Plugin.cs                     # Services, commands, chat hook, composition root
-  Configuration.cs              # Saved settings and defaults (including UI language)
+  Configuration.cs              # Saved settings and defaults (including UI language, MiniBarCollapsed)
   Assets/                       # Bundled Noto Sans font and its license
   Chat/
     ChatChannels.cs             # Supported channels, labels and defaults
@@ -54,7 +54,7 @@ AiChatHelper/
     LlmClient.cs                # Stateless async HttpClient client
   Windows/
     MainWindow.cs               # History, context controls, input, copy feedback
-    MiniBarWindow.cs            # Compact Translate-only HUD mini bar
+    MiniBarWindow.cs            # Compact Translate-only HUD mini bar (collapsible via Configuration.MiniBarCollapsed)
     ConfigWindow.cs             # Language, API, facts, prompts, mini bar options, channels
     LanguageFlagSelector.cs     # Reusable draw-list UK/Russian flag buttons
 .github/workflows/build.yml     # CI build, packaging and releases

@@ -95,6 +95,10 @@ public sealed class RussianLocalization : ILocalization
 
     public string MiniBarClearResultTooltip => "Очистить результат";
 
+    public string MiniBarCollapseTooltip => "Свернуть";
+
+    public string MiniBarExpandTooltip => "Развернуть";
+
     public string MiniBarShortLabel => "Короткий";
 
     public string MiniBarRawResponseLabel => "Сырой ответ";

@@ -80,6 +80,14 @@ public sealed class MiniBarWindow : Window, IDisposable
         using var fontScope = plugin.UiFont.Push();
         DrainCompletions();
         MaybeAutoHideResult();
+
+        if (plugin.Configuration.MiniBarCollapsed)
+        {
+            var buttonSize = new Vector2(ImGui.GetFrameHeight(), ImGui.GetFrameHeight());
+            DrawCollapseButton(texts, collapsed: true, buttonSize);
+            return;
+        }
+
         DrawInputRow(texts);
         DrawResult(texts);
     }
@@ -138,6 +146,13 @@ public sealed class MiniBarWindow : Window, IDisposable
         var scale = ImGuiHelpers.GlobalScale;
         var inputWidth = InputWidth * scale;
         var buttonSize = new Vector2(ImGui.GetFrameHeight(), ImGui.GetFrameHeight());
+
+        if (DrawCollapseButton(texts, collapsed: false, buttonSize))
+        {
+            return;
+        }
+
+        ImGui.SameLine();
 
         ImGui.SetNextItemWidth(inputWidth);
         var enterPressed = ImGui.InputTextWithHint(
@@ -223,7 +238,8 @@ public sealed class MiniBarWindow : Window, IDisposable
 
         var scale = ImGuiHelpers.GlobalScale;
         var style = ImGui.GetStyle();
-        var contentWidth = (InputWidth * scale) + style.ItemSpacing.X + ImGui.GetFrameHeight();
+        var frameHeight = ImGui.GetFrameHeight();
+        var contentWidth = (InputWidth * scale) + (style.ItemSpacing.X * 2f) + (frameHeight * 2f);
 
         ImGui.Separator();
 
@@ -400,6 +416,23 @@ public sealed class MiniBarWindow : Window, IDisposable
         result = null;
         copiedKey = null;
         hideResultAt = null;
+    }
+
+    private bool DrawCollapseButton(ILocalization texts, bool collapsed, Vector2 size)
+    {
+        var clicked = DrawIconButton(
+            "##MiniCollapseButton",
+            collapsed ? FontAwesomeIcon.AngleRight : FontAwesomeIcon.AngleLeft,
+            size,
+            collapsed ? texts.MiniBarExpandTooltip : texts.MiniBarCollapseTooltip);
+
+        if (clicked)
+        {
+            plugin.Configuration.MiniBarCollapsed = !collapsed;
+            plugin.Configuration.Save();
+        }
+
+        return clicked;
     }
 
     private bool DrawIconButton(

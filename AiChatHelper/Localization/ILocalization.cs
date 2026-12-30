@@ -94,6 +94,10 @@ public interface ILocalization
 
     string MiniBarClearResultTooltip { get; }
 
+    string MiniBarCollapseTooltip { get; }
+
+    string MiniBarExpandTooltip { get; }
+
     string MiniBarShortLabel { get; }
 
     string MiniBarRawResponseLabel { get; }

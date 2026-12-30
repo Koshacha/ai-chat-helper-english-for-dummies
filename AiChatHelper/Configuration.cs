@@ -47,6 +47,9 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Whether the compact quick-translate mini bar is visible on screen.</summary>
     public bool ShowMiniBar { get; set; }
 
+    /// <summary>Collapses the mini bar to just its expand/collapse arrow button.</summary>
+    public bool MiniBarCollapsed { get; set; }
+
     /// <summary>Prevents the mini bar from being dragged when enabled.</summary>
     public bool LockMiniBarPosition { get; set; }
 
