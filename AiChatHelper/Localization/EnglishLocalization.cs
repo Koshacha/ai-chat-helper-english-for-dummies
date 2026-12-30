@@ -206,8 +206,9 @@ public sealed class EnglishLocalization : ILocalization
     public string MiniBarUnfocusedOpacityLabel => "Background opacity (unfocused)";
 
     public string MiniBarOpacityHint =>
-        "Controls only the Mini Bar background; text, input, icons and buttons stay fully opaque. " +
-        "The focused value applies while the bar is active, the unfocused value otherwise.";
+        "Controls only the Mini Bar background opacity: 100% is fully opaque and 0% is fully transparent. " +
+        "Text, input, icons and buttons stay fully opaque. The focused value applies while the bar is active, " +
+        "the unfocused value otherwise.";
 
     public string MiniBarDragHint =>
         "Drag the mini bar by any empty area to move it. Its position is saved automatically.";
