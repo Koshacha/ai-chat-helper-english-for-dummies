@@ -95,6 +95,10 @@ public sealed class EnglishLocalization : ILocalization
 
     public string MiniBarClearResultTooltip => "Clear result";
 
+    public string MiniBarCollapseTooltip => "Collapse";
+
+    public string MiniBarExpandTooltip => "Expand";
+
     public string MiniBarShortLabel => "Short";
 
     public string MiniBarRawResponseLabel => "Raw response";

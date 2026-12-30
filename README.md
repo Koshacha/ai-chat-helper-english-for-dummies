@@ -15,7 +15,7 @@ Type a message and get two English versions to copy into chat, or switch to Ask 
 - **API presets:** OpenAI, DeepSeek, Google Gemini, OpenRouter, and Custom. Choosing a preset fills the endpoint and its default model; both fields stay editable.
 - **Flexible prompts:** both system prompts can be edited and reset to their defaults.
 - **In-memory history:** requests and answer cards live only until the plugin is reloaded; nothing is written to disk.
-- **Mini Bar:** a compact, draggable quick-translate HUD widget for duties. It stays collapsed to a single input row until a response arrives, then shows Natural and Short variants with copy buttons. Visibility, position lock, and optional auto-hide after copying are saved in settings.
+- **Mini Bar:** a compact, draggable quick-translate HUD widget for duties. It stays collapsed to a single input row until a response arrives, then shows Natural and Short variants with copy buttons. An arrow button on the left collapses it to just that button and expands it again. Visibility, collapsed state, position lock, and optional auto-hide after copying are saved in settings.
 - **English and Russian UI:** choose the interface language with UK and Russian flag buttons at the top of settings. The switch applies immediately, without reloading the plugin. The default is English; built-in AI prompts stay in English, and AI replies or API-returned error details are not translated. A bundled Noto Sans font makes Cyrillic text readable in the plugin windows.
 
 ## Commands
@@ -66,8 +66,9 @@ Open the Mini Bar with `/trmini`, `/tr bar`, or the **Mini Bar** button in the m
 2. While the request runs, the button is disabled and shows a spinner. The result area stays hidden until a response arrives.
 3. On success, **Natural** and **Short** variants appear under the input. Use the copy icon next to a variant to copy it; the icon turns into a check mark with **Copied!** feedback.
 4. Use the `×` button in the result header to clear the result and collapse the bar back to one row.
+5. Click the arrow button on the left to collapse the Mini Bar to just that button, and click it again to expand. Input, results, copy state, and in-flight requests are kept while collapsed.
 
-The Mini Bar uses Translate mode only and automatically includes Character Facts and the current chat context. Drag it by any empty area to move it; its position is saved automatically. Visibility is restored on the next login.
+The Mini Bar uses Translate mode only and automatically includes Character Facts and the current chat context. Drag it by any empty area to move it; its position is saved automatically. Visibility and manual collapsed state are restored on the next login.
 
 ## Configuration
 
@@ -107,6 +108,7 @@ The **Mini Bar** section in settings contains:
 
 - **Show Mini Bar** — same saved visibility toggle as `/trmini` and the main window button.
 - **Lock Mini Bar position** — prevents accidental dragging in combat.
+- The manual collapsed/expanded state is toggled by the arrow button on the Mini Bar itself and is saved automatically.
 - **Auto-hide result after Copy** — collapses the result one second after copying a variant.
 
 ### Chat channels
