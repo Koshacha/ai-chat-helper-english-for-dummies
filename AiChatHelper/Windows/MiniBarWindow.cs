@@ -25,11 +25,14 @@ public sealed class MiniBarWindow : Window, IDisposable
     private const float InputWidth = 260f;
     private const float ResultBarThickness = 2f;
 
+    // Movement is implemented by the custom anchored drag logic, so ImGui's built-in
+    // window dragging must stay disabled to avoid double movement.
     private const ImGuiWindowFlags BaseFlags =
         ImGuiWindowFlags.NoTitleBar
         | ImGuiWindowFlags.AlwaysAutoResize
         | ImGuiWindowFlags.NoScrollbar
-        | ImGuiWindowFlags.NoCollapse;
+        | ImGuiWindowFlags.NoCollapse
+        | ImGuiWindowFlags.NoMove;
 
     private static readonly Vector4 TranslateAccent = new(0.45f, 0.74f, 1.00f, 1f);
     private static readonly Vector4 ErrorColor = new(1.00f, 0.42f, 0.42f, 1f);
@@ -52,6 +55,15 @@ public sealed class MiniBarWindow : Window, IDisposable
     private bool autoCollapsed;
     private volatile bool disposed;
 
+    // Adaptive layout state. The anchor offset is measured from the viewport edge
+    // corresponding to the active quadrant, so viewport resizes keep the same edge.
+    private bool hasAnchor;
+    private bool resultsAbove;
+    private bool buttonOnRight;
+    private Vector2 anchorOffset;
+    private bool isDragging;
+    private Vector2 lastDragMousePos;
+
     public MiniBarWindow(Plugin plugin)
         : base(BuildWindowTitle(plugin.Localization.MiniBarWindowTitle))
     {
@@ -72,6 +84,25 @@ public sealed class MiniBarWindow : Window, IDisposable
         RefreshTitle(plugin.Localization);
     }
 
+    public override void PreDraw()
+    {
+        if (disposed)
+        {
+            return;
+        }
+
+        Flags = BuildFlags();
+        RefreshTitle(plugin.Localization);
+
+        // Update result state and measure layout before Begin so explicit size and anchored
+        // positioning are applied in the same frame as result/expiry/collapse changes.
+        using var fontScope = plugin.UiFont.Push();
+        DrainCompletions();
+        MaybeAutoHideResult();
+        MaybeExpireResult();
+        UpdateAdaptiveLayout();
+    }
+
     public override void Draw()
     {
         if (disposed)
@@ -86,20 +117,51 @@ public sealed class MiniBarWindow : Window, IDisposable
 
         // The bundled font covers Cyrillic, so Russian input remains readable in the mini bar.
         using var fontScope = plugin.UiFont.Push();
-        DrainCompletions();
-        MaybeAutoHideResult();
-        MaybeExpireResult();
+
+        var windowPos = ImGui.GetWindowPos();
+        var windowSize = ImGui.GetWindowSize();
+        if (!hasAnchor)
+        {
+            // Initial classification uses the window's actual position on first appearance.
+            var viewport = ImGui.GetMainViewport();
+            ClassifyQuadrant(windowPos, windowSize, viewport);
+            SetAnchorFromRect(windowPos, windowSize, viewport);
+            hasAnchor = true;
+        }
 
         if (IsCollapsed)
         {
             var buttonSize = new Vector2(ImGui.GetFrameHeight(), ImGui.GetFrameHeight());
             DrawCollapseButton(texts, collapsed: true, buttonSize);
+            UpdateDragState();
             return;
         }
 
-        DrawInputRow(texts);
-        DrawResult(texts);
+        if (resultsAbove)
+        {
+            if (result is not null)
+            {
+                DrawResult(texts);
+                if (result is not null)
+                {
+                    DrawSeparator();
+                }
+            }
+
+            DrawInputRow(texts);
+        }
+        else
+        {
+            DrawInputRow(texts);
+            if (result is not null)
+            {
+                DrawSeparator();
+                DrawResult(texts);
+            }
+        }
+
         DrawResultTimerBar();
+        UpdateDragState();
     }
 
     internal void RefreshTitle(ILocalization texts) => WindowName = BuildWindowTitle(texts.MiniBarWindowTitle);
@@ -118,14 +180,243 @@ public sealed class MiniBarWindow : Window, IDisposable
 
     private static string BuildWindowTitle(string title) => title + WindowClassId;
 
+    private void UpdateAdaptiveLayout()
+    {
+        var viewport = ImGui.GetMainViewport();
+        var desiredSize = MeasureWindowSize(plugin.Localization);
+        ImGui.SetNextWindowSize(desiredSize, ImGuiCond.Always);
+
+        if (!hasAnchor)
+        {
+            // Let ImGui place the window on its first appearance; Draw() classifies the
+            // actual rectangle and records the anchor for subsequent frames.
+            return;
+        }
+
+        if (isDragging && !ImGui.IsMouseDown(ImGuiMouseButton.Left))
+        {
+            isDragging = false;
+        }
+
+        if (plugin.Configuration.LockMiniBarPosition)
+        {
+            isDragging = false;
+        }
+
+        if (isDragging)
+        {
+            var mouse = ImGui.GetMousePos();
+            var delta = mouse - lastDragMousePos;
+            lastDragMousePos = mouse;
+
+            var anchorPosition = GetAnchorPosition(viewport) + delta;
+            var topLeft = ClampToViewport(anchorPosition - (desiredSize * GetPivot()), desiredSize, viewport);
+
+            // Only reclassify in response to actual drag movement, never from
+            // programmatic height/width changes while the mouse is merely held down.
+            if (delta != Vector2.Zero)
+            {
+                var center = topLeft + (desiredSize * 0.5f);
+                var viewportCenter = viewport.Pos + (viewport.Size * 0.5f);
+                resultsAbove = center.Y > viewportCenter.Y;
+                buttonOnRight = center.X > viewportCenter.X;
+            }
+
+            // Preserve the dragged rectangle and derive the new anchor corner from it.
+            SetAnchorFromRect(topLeft, desiredSize, viewport);
+            ImGui.SetNextWindowPos(GetAnchorPosition(viewport), ImGuiCond.Always, GetPivot());
+            return;
+        }
+
+        var pivot = GetPivot();
+        var anchoredTopLeft = ClampToViewport(GetAnchorPosition(viewport) - (desiredSize * pivot), desiredSize, viewport);
+        SetAnchorFromRect(anchoredTopLeft, desiredSize, viewport);
+        ImGui.SetNextWindowPos(GetAnchorPosition(viewport), ImGuiCond.Always, pivot);
+    }
+
+    private Vector2 MeasureWindowSize(ILocalization texts)
+    {
+        var style = ImGui.GetStyle();
+        var padding = style.WindowPadding;
+        var frameHeight = ImGui.GetFrameHeight();
+
+        if (IsCollapsed)
+        {
+            var content = MathF.Ceiling(frameHeight);
+            return new Vector2(
+                MathF.Ceiling(content + (padding.X * 2f)),
+                MathF.Ceiling(content + (padding.Y * 2f)));
+        }
+
+        var contentWidth = GetContentWidth();
+        var spacingY = style.ItemSpacing.Y;
+        var measuredWidth = contentWidth;
+        var contentHeight = frameHeight;
+        if (result is not null)
+        {
+            var resultSize = MeasureResult(texts, contentWidth, frameHeight, spacingY);
+            measuredWidth = MathF.Max(measuredWidth, resultSize.Width);
+            contentHeight += (spacingY * 2f) + GetSeparatorThickness() + resultSize.Height;
+        }
+
+        // Quantize content so window padding and anchor edges stay pixel-consistent as height changes.
+        var quantizedWidth = MathF.Ceiling(measuredWidth);
+        var quantizedHeight = MathF.Ceiling(contentHeight);
+        return new Vector2(
+            MathF.Ceiling(quantizedWidth + (padding.X * 2f)),
+            MathF.Ceiling(quantizedHeight + (padding.Y * 2f)));
+    }
+
+    private (float Height, float Width) MeasureResult(
+        ILocalization texts,
+        float contentWidth,
+        float frameHeight,
+        float spacingY)
+    {
+        var current = result!;
+        if (current.IsError)
+        {
+            return MeasureResultBlock(
+                texts.ErrorLabel,
+                current.Error ?? texts.UnknownError,
+                contentWidth,
+                frameHeight,
+                spacingY);
+        }
+
+        if (current.IsFallback)
+        {
+            var fallbackText = current.Variants.Count > 0 ? current.Variants[0].Text : null;
+            return MeasureResultBlock(
+                texts.MiniBarRawResponseLabel,
+                fallbackText,
+                contentWidth,
+                frameHeight,
+                spacingY);
+        }
+
+        var height = 0f;
+        var width = contentWidth;
+        for (var i = 0; i < current.Variants.Count; i++)
+        {
+            var variant = current.Variants[i];
+            var block = MeasureResultBlock(
+                GetVariantLabel(variant, texts),
+                variant.Text,
+                contentWidth,
+                frameHeight,
+                spacingY);
+            if (i > 0)
+            {
+                height += spacingY * 2f;
+            }
+
+            height += block.Height;
+            width = MathF.Max(width, block.Width);
+        }
+
+        return (height, width);
+    }
+
+    private static (float Height, float Width) MeasureResultBlock(
+        string label,
+        string? text,
+        float contentWidth,
+        float frameHeight,
+        float spacingY)
+    {
+        var hasText = !string.IsNullOrEmpty(text);
+        var textHeight = hasText
+            ? ImGui.CalcTextSize(text!, false, contentWidth).Y
+            : ImGui.GetTextLineHeight();
+        var labelWidth = ImGui.CalcTextSize(label).X;
+        var height = frameHeight + (spacingY * 0.5f) + textHeight;
+        return (height, MathF.Max(contentWidth, labelWidth));
+    }
+
+    private static float GetContentWidth()
+    {
+        var style = ImGui.GetStyle();
+        var frameHeight = ImGui.GetFrameHeight();
+        return (InputWidth * ImGuiHelpers.GlobalScale) + (style.ItemSpacing.X * 2f) + (frameHeight * 2f);
+    }
+
+    private static float GetSeparatorThickness() => MathF.Max(ImGuiHelpers.GlobalScale, 1f);
+
+    private Vector2 GetPivot() => new(buttonOnRight ? 1f : 0f, resultsAbove ? 1f : 0f);
+
+    private Vector2 GetAnchorPosition(ImGuiViewportPtr viewport)
+    {
+        var x = buttonOnRight
+            ? viewport.Pos.X + viewport.Size.X - anchorOffset.X
+            : viewport.Pos.X + anchorOffset.X;
+        var y = resultsAbove
+            ? viewport.Pos.Y + viewport.Size.Y - anchorOffset.Y
+            : viewport.Pos.Y + anchorOffset.Y;
+        return new Vector2(x, y);
+    }
+
+    private void SetAnchorFromRect(Vector2 topLeft, Vector2 size, ImGuiViewportPtr viewport)
+    {
+        var anchorPosition = topLeft + (size * GetPivot());
+        var right = viewport.Pos.X + viewport.Size.X;
+        var bottom = viewport.Pos.Y + viewport.Size.Y;
+        anchorOffset = new Vector2(
+            buttonOnRight ? right - anchorPosition.X : anchorPosition.X - viewport.Pos.X,
+            resultsAbove ? bottom - anchorPosition.Y : anchorPosition.Y - viewport.Pos.Y);
+    }
+
+    private static Vector2 ClampToViewport(Vector2 topLeft, Vector2 size, ImGuiViewportPtr viewport)
+    {
+        var maxX = MathF.Max(viewport.Pos.X, viewport.Pos.X + viewport.Size.X - size.X);
+        var maxY = MathF.Max(viewport.Pos.Y, viewport.Pos.Y + viewport.Size.Y - size.Y);
+        return new Vector2(
+            Math.Clamp(topLeft.X, viewport.Pos.X, maxX),
+            Math.Clamp(topLeft.Y, viewport.Pos.Y, maxY));
+    }
+
+    private void ClassifyQuadrant(Vector2 topLeft, Vector2 size, ImGuiViewportPtr viewport)
+    {
+        var center = topLeft + (size * 0.5f);
+        var viewportCenter = viewport.Pos + (viewport.Size * 0.5f);
+        resultsAbove = center.Y > viewportCenter.Y;
+        buttonOnRight = center.X > viewportCenter.X;
+    }
+
+    private void UpdateDragState()
+    {
+        if (isDragging)
+        {
+            if (!ImGui.IsMouseDown(ImGuiMouseButton.Left))
+            {
+                isDragging = false;
+            }
+
+            return;
+        }
+
+        if (plugin.Configuration.LockMiniBarPosition)
+        {
+            return;
+        }
+
+        if (ImGui.IsMouseClicked(ImGuiMouseButton.Left)
+            && ImGui.IsWindowHovered()
+            && !ImGui.IsAnyItemHovered()
+            && !ImGui.IsAnyItemActive())
+        {
+            isDragging = true;
+            lastDragMousePos = ImGui.GetMousePos();
+        }
+    }
+
     public void Dispose()
     {
         autoCollapsed = false;
         disposed = true;
     }
 
-    private ImGuiWindowFlags BuildFlags() =>
-        BaseFlags | (plugin.Configuration.LockMiniBarPosition ? ImGuiWindowFlags.NoMove : 0);
+    private ImGuiWindowFlags BuildFlags() => BaseFlags;
 
     /// <summary>
     /// Applies the focused or unfocused background opacity every frame so focus changes, setting
@@ -203,12 +494,15 @@ public sealed class MiniBarWindow : Window, IDisposable
         var inputWidth = InputWidth * scale;
         var buttonSize = new Vector2(ImGui.GetFrameHeight(), ImGui.GetFrameHeight());
 
-        if (DrawCollapseButton(texts, collapsed: false, buttonSize))
+        if (!buttonOnRight)
         {
-            return;
-        }
+            if (DrawCollapseButton(texts, collapsed: false, buttonSize))
+            {
+                return;
+            }
 
-        ImGui.SameLine();
+            ImGui.SameLine();
+        }
 
         ImGui.SetNextItemWidth(inputWidth);
         var enterPressed = ImGui.InputTextWithHint(
@@ -229,10 +523,27 @@ public sealed class MiniBarWindow : Window, IDisposable
             isBusy ? texts.MiniBarTranslatingTooltip : texts.MiniBarTranslateTooltip,
             disabled: !canSend);
 
+        if (buttonOnRight)
+        {
+            ImGui.SameLine();
+            DrawCollapseButton(texts, collapsed: false, buttonSize);
+        }
+
         if (canSend && (enterPressed || buttonClicked))
         {
             Submit();
         }
+    }
+
+    private static void DrawSeparator()
+    {
+        var thickness = GetSeparatorThickness();
+        var start = ImGui.GetCursorScreenPos();
+        ImGui.Dummy(new Vector2(0f, thickness));
+
+        var drawList = ImGui.GetWindowDrawList();
+        var color = ImGui.GetColorU32(ImGuiCol.Separator);
+        drawList.AddRectFilled(start, new Vector2(start.X + GetContentWidth(), start.Y + thickness), color);
     }
 
     private void Submit()
@@ -292,12 +603,7 @@ public sealed class MiniBarWindow : Window, IDisposable
             return;
         }
 
-        var scale = ImGuiHelpers.GlobalScale;
-        var style = ImGui.GetStyle();
-        var frameHeight = ImGui.GetFrameHeight();
-        var contentWidth = (InputWidth * scale) + (style.ItemSpacing.X * 2f) + (frameHeight * 2f);
-
-        ImGui.Separator();
+        var contentWidth = GetContentWidth();
 
         if (current.IsError)
         {
@@ -512,8 +818,12 @@ public sealed class MiniBarWindow : Window, IDisposable
         var barHeight = ResultBarThickness * scale;
         var windowPos = ImGui.GetWindowPos();
         var windowSize = ImGui.GetWindowSize();
-        var barMin = new Vector2(windowPos.X, windowPos.Y + windowSize.Y - barHeight);
-        var barMax = windowPos + windowSize;
+        var barMin = resultsAbove
+            ? windowPos
+            : new Vector2(windowPos.X, windowPos.Y + windowSize.Y - barHeight);
+        var barMax = resultsAbove
+            ? new Vector2(windowPos.X + windowSize.X, windowPos.Y + barHeight)
+            : windowPos + windowSize;
 
         // Draw through the window draw list so the bar never affects layout or auto-resize.
         var drawList = ImGui.GetWindowDrawList();
@@ -529,9 +839,12 @@ public sealed class MiniBarWindow : Window, IDisposable
 
     private bool DrawCollapseButton(ILocalization texts, bool collapsed, Vector2 size)
     {
+        var icon = buttonOnRight
+            ? (collapsed ? FontAwesomeIcon.AngleLeft : FontAwesomeIcon.AngleRight)
+            : (collapsed ? FontAwesomeIcon.AngleRight : FontAwesomeIcon.AngleLeft);
         var clicked = DrawIconButton(
             "##MiniCollapseButton",
-            collapsed ? FontAwesomeIcon.AngleRight : FontAwesomeIcon.AngleLeft,
+            icon,
             size,
             collapsed ? texts.MiniBarExpandTooltip : texts.MiniBarCollapseTooltip);
 
